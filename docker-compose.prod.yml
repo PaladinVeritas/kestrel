@@ -1,0 +1,70 @@
+services:
+  dark-search:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        # Filled from `--env-file .env.production` (see DEPLOY.md).
+        NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-}
+    container_name: darksearch-web
+    restart: unless-stopped
+    env_file:
+      - .env.production
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - FREE_WEB_PROVIDER=searxng
+      - SEARXNG_URL=http://searxng:8080
+    depends_on:
+      - searxng
+    networks:
+      - internal
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /app/.next/cache:uid=1001,gid=1001,mode=0755
+
+  searxng:
+    image: docker.io/searxng/searxng:latest
+    container_name: darksearch-searxng
+    restart: unless-stopped
+    # Bound exclusively inside the private Docker network (never exposed publicly)
+    volumes:
+      - ./searxng/settings.prod.yml:/etc/searxng/settings.yml:ro
+    environment:
+      - SEARXNG_BASE_URL=http://searxng:8080/
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETGID
+      - SETUID
+    networks:
+      - internal
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: darksearch-caddy
+    restart: unless-stopped
+    env_file:
+      - .env.production
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - dark-search
+    networks:
+      - internal
+
+networks:
+  internal:
+    driver: bridge
+
+volumes:
+  caddy_data:
+  caddy_config:

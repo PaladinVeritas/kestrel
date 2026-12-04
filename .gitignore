@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+
+# Next.js build output
+.next/
+out/
+
+# Local environment & API keys
+.env
+.env.local
+.env*.local
+
+# Local persistent case files
+data/
+
+# Logs & OS files
+npm-debug.log*
+.DS_Store
+Thumbs.db
+next-env.d.ts
+.env.production
+
+# Build caches
+tsconfig.tsbuildinfo

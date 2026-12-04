@@ -1,0 +1,20 @@
+use_default_settings: true
+
+server:
+  # Replace before running if sharing/deploying on a multi-user host
+  secret_key: "change-me-to-a-random-local-secret-string"
+  # Safe on 127.0.0.1 only; do not expose SearXNG directly to the public internet
+  limiter: false
+  image_proxy: false
+
+search:
+  safe_search: 0
+  autocomplete: ""
+  default_lang: "en"
+  formats:
+    - html
+    - json
+
+outgoing:
+  request_timeout: 3.0
+  max_request_timeout: 4.5

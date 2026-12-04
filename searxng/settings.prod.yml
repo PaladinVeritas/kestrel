@@ -1,0 +1,20 @@
+use_default_settings: true
+
+server:
+  # IMPORTANT: Generate your own random secret before deploying (`openssl rand -hex 32`)
+  secret_key: "replace-with-openssl-rand-hex-32-before-deploy"
+  # Safe because SearXNG is isolated inside the private Docker network only
+  limiter: false
+  image_proxy: false
+
+search:
+  safe_search: 0
+  autocomplete: ""
+  default_lang: "en"
+  formats:
+    - html
+    - json
+
+outgoing:
+  request_timeout: 3.0
+  max_request_timeout: 4.5
