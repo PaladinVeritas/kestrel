@@ -6,7 +6,7 @@ Everything runs in Docker Compose on one Ubuntu 24.04 VPS (x86_64 or ARM64): the
 
 | Component | Service | Monthly cost |
 |---|---|---|
-| Compute & bandwidth | Ubuntu 24.04 VPS, 4 GB RAM (e.g. Netcup VPS 500 ARM, Hetzner CX22) | ~€4–€10 |
+| Compute & bandwidth | Ubuntu 24.04 VPS, 4 GB RAM (any provider) | ~€4–€10 |
 | Web search | Private SearXNG container (internal Docker network only) | $0 |
 | TLS & proxy | Caddy + Cloudflare Free | $0 |
 | AI briefs | None server-side: users paste their own key (BYOK) in-app | $0 |

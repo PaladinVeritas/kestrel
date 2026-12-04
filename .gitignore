@@ -22,3 +22,8 @@ next-env.d.ts
 
 # Build caches
 tsconfig.tsbuildinfo
+
+# Local tool settings & key material
+.claude/settings.local.json
+*.pem
+*.key
