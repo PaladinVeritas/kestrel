@@ -71,6 +71,8 @@ The relay answers only that origin and refuses private, loopback and link-local 
 
 Run Kestrel on your own computer or your own server: see **[SELF_HOSTING.md](SELF_HOSTING.md)** for a step-by-step guide.
 
+Kestrel is licensed under the **[GNU AGPL-3.0](LICENSE)**. You can run, modify and share it freely; if you run a modified version as a public service, you must publish your changes under the same license.
+
 ---
 
 ## Support Kestrel
