@@ -67,6 +67,12 @@ The relay answers only that origin and refuses private, loopback and link-local 
 
 ---
 
+## Self-Hosting
+
+Run Kestrel on your own computer or your own server: see **[SELF_HOSTING.md](SELF_HOSTING.md)** for a step-by-step guide.
+
+---
+
 ## Support Kestrel
 
 Kestrel is maintained independently with zero user tracking. If it helps your research or investigations, voluntary support goes directly toward hosting and maintenance:
