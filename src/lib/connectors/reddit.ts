@@ -1,10 +1,5 @@
 import { SearchLens, SearchRecord } from '@/types/search';
-import {
-  detectOsintTarget,
-  foldDiacritics,
-  isTwoWordEntityQuery,
-} from '@/lib/osintDetect';
-import { parseQueryOperators } from '@/lib/queryOperators';
+import { detectOsintTarget, isTwoWordEntityQuery } from '@/lib/osintDetect';
 import {
   ConnectorRunContext,
   fetchJsonWithTimeout,
@@ -523,98 +518,57 @@ export async function searchReddit(
 
   const pullPushCommentBase = 'https://api.pullpush.io/reddit/search/comment/';
   const timeoutMs = resolveTimeoutMs(4200, ctx, 8500);
-  const ops = parseQueryOperators(rawPrompt || query);
-  const unquotedClean =
-    ops.cleanedPrompt.replace(/"/g, ' ').replace(/\s+/g, ' ').trim() ||
-    query.trim();
+  // Pass-through: the query goes to PullPush as typed (it handles quotes itself).
+  const searchTerm = query.trim();
+  if (!searchTerm) return [];
   const isTwoWordOsint =
     !target && lens === 'osint' && isTwoWordEntityQuery(rawPrompt || query);
 
+  // Name lookups also search comments, where people are mentioned most.
   if (target?.kind === 'person' || isTwoWordOsint) {
-    const phraseValue =
-      target?.kind === 'person' ? target.value : unquotedClean;
-    const foldedPhrase = foldDiacritics(phraseValue);
-    const asciiValue =
-      target?.kind === 'person'
-        ? target.asciiValue
-        : foldedPhrase.toLowerCase() !== phraseValue.toLowerCase()
-          ? foldedPhrase
-          : undefined;
-
-    const fetchPersonReddit = async (phrase: string): Promise<SearchRecord[]> => {
-      const subParams = new URLSearchParams({
-        q: `"${phrase}"`,
-        size: '10',
-        sort: 'desc',
-        sort_type: 'created_utc',
-      });
-      const comParams = new URLSearchParams({
-        q: `"${phrase}"`,
-        size: '10',
-        sort: 'desc',
-        sort_type: 'created_utc',
-      });
-      const [subRes, comRes] = await Promise.allSettled([
-        fetchJsonWithTimeout<RedditArchiveResponse<RedditSubmissionItem>>(
-          `${pullPushBase}?${subParams.toString()}`,
-          {},
-          timeoutMs,
-          ctx?.signal,
-        ),
-        fetchJsonWithTimeout<RedditArchiveResponse<RedditCommentItem>>(
-          `${pullPushCommentBase}?${comParams.toString()}`,
-          {},
-          timeoutMs,
-          ctx?.signal,
-        ),
-      ]);
-      if (subRes.status === 'rejected' && comRes.status === 'rejected') {
-        throw subRes.reason;
-      }
-      const posts =
-        subRes.status === 'fulfilled'
-          ? (subRes.value.data ?? [])
-              .map((it) => mapRedditPostRecord(it, lens, 0, 'Reddit (PullPush)'))
-              .filter((r): r is SearchRecord => r !== null)
-          : [];
-      const comments =
-        comRes.status === 'fulfilled'
-          ? (comRes.value.data ?? [])
-              .map((it) =>
-                mapRedditCommentRecord(it, lens, 0, 'Reddit (PullPush)'),
-              )
-              .filter((r): r is SearchRecord => r !== null)
-          : [];
-      return [...posts, ...comments];
-    };
-
-    const combinedMap = new Map<string, SearchRecord>();
-    const nativeHits = await fetchPersonReddit(phraseValue);
-    for (const r of nativeHits) {
-      if (!combinedMap.has(r.id)) combinedMap.set(r.id, r);
+    const subParams = new URLSearchParams({
+      q: searchTerm,
+      size: '10',
+      sort: 'desc',
+      sort_type: 'created_utc',
+    });
+    const comParams = new URLSearchParams({
+      q: searchTerm,
+      size: '10',
+      sort: 'desc',
+      sort_type: 'created_utc',
+    });
+    const [subRes, comRes] = await Promise.allSettled([
+      fetchJsonWithTimeout<RedditArchiveResponse<RedditSubmissionItem>>(
+        `${pullPushBase}?${subParams.toString()}`,
+        {},
+        timeoutMs,
+        ctx?.signal,
+      ),
+      fetchJsonWithTimeout<RedditArchiveResponse<RedditCommentItem>>(
+        `${pullPushCommentBase}?${comParams.toString()}`,
+        {},
+        timeoutMs,
+        ctx?.signal,
+      ),
+    ]);
+    if (subRes.status === 'rejected' && comRes.status === 'rejected') {
+      throw subRes.reason;
     }
-
-    if (
-      asciiValue &&
-      combinedMap.size < 3 &&
-      !ctx?.signal?.aborted
-    ) {
-      try {
-        const asciiHits = await fetchPersonReddit(asciiValue);
-        for (const r of asciiHits) {
-          if (!combinedMap.has(r.id)) combinedMap.set(r.id, r);
-        }
-      } catch {
-        // Keep native hits if ASCII pass fails
-      }
-    }
-
-    return Array.from(combinedMap.values()).slice(0, 14);
+    const posts =
+      subRes.status === 'fulfilled'
+        ? (subRes.value.data ?? [])
+            .map((it) => mapRedditPostRecord(it, lens, 0, 'Reddit (PullPush)'))
+            .filter((r): r is SearchRecord => r !== null)
+        : [];
+    const comments =
+      comRes.status === 'fulfilled'
+        ? (comRes.value.data ?? [])
+            .map((it) => mapRedditCommentRecord(it, lens, 0, 'Reddit (PullPush)'))
+            .filter((r): r is SearchRecord => r !== null)
+        : [];
+    return [...posts, ...comments].slice(0, 14);
   }
-
-  const searchTerm =
-    target?.kind === 'domain' ? target.rootLabel : query.trim();
-  if (!searchTerm) return [];
 
   const params = new URLSearchParams({
     q: searchTerm,

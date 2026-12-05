@@ -5,62 +5,27 @@ import {
   BoardLayoutMode,
   BoardNode,
   BoardZone,
+  BridgeEntity,
+  ConnectionReason,
   SearchRecord,
   SourceId,
   SourceTier,
   TrailStep,
 } from '@/types/search';
+import { truncateText } from '@/lib/connectors/http';
+import { normalizeEntityKey } from '@/lib/connections';
+import { normalizeUrlForDedup } from '@/lib/recordMerge';
+import { INK, SIGNAL, TIER } from '@/lib/palette';
+import { resolveSpawnNodeId, type StepView } from './mergeHops';
+import { buildMatrixLayout } from './matrixLayout';
+import { buildTimelineLayout } from './timelineLayout';
 
 interface BoardLayoutOptions {
   density?: BoardDensityMode;
   expandedSources?: Set<string>;
 }
 
-const TIER_COLOR: Record<SourceTier, string> = {
-  primary: '#3ba89c',
-  community: '#fb923c',
-  archive: '#9b7ede',
-  scholarship: '#38bdf8',
-  open_web: '#d99b38',
-};
-
-const CARD_SIZE = {
-  inquiry: { width: 268, height: 94 },
-  source: { width: 168, height: 46 },
-  entity: { width: 180, height: 50 },
-  record: { width: 232, height: 94 },
-};
-
-const ERA_DEFS = [
-  { id: 'pre1950', label: 'Pre-1950' },
-  { id: '1950_1989', label: '1950–1989' },
-  { id: '1990_2009', label: '1990–2009' },
-  { id: '2010_2019', label: '2010–2019' },
-  { id: '2020_now', label: '2020–Present' },
-  { id: 'undated', label: 'Undated' },
-] as const;
-
-type EraId = (typeof ERA_DEFS)[number]['id'];
-
-function truncateText(text: string, max: number): string {
-  return text.length <= max ? text : `${text.slice(0, max - 1)}…`;
-}
-
-function classifyRecordEra(rec: SearchRecord): { id: EraId; label: string } {
-  const candidates = [rec.date ?? '', rec.title, rec.snippet];
-  for (const text of candidates) {
-    const match = text.match(/(?:^|\D)(1[0-9]{3}|20[0-2][0-9])(?:\D|$)/);
-    if (match) {
-      const yr = Number(match[1]);
-      if (yr < 1950) return { id: 'pre1950', label: 'Pre-1950' };
-      if (yr <= 1989) return { id: '1950_1989', label: '1950–1989' };
-      if (yr <= 2009) return { id: '1990_2009', label: '1990–2009' };
-      if (yr <= 2019) return { id: '2010_2019', label: '2010–2019' };
-      return { id: '2020_now', label: '2020–Present' };
-    }
-  }
-  return { id: 'undated', label: 'Undated' };
-}
+const TIER_COLOR: Record<SourceTier, string> = TIER;
 
 function computeBounds(
   nodes: BoardNode[],
@@ -90,97 +55,141 @@ function computeBounds(
   return { minX, minY, maxX, maxY };
 }
 
-function resolveSpawnNodeId(
-  rawId: string | undefined,
-  parentStepId: string | undefined,
-  nodeById: Map<string, BoardNode>,
-): string | null {
-  if (rawId) {
-    const normalizedId = rawId.startsWith('hub:')
-      ? `inq:${rawId.slice(4)}`
-      : rawId;
-    if (nodeById.has(normalizedId)) return normalizedId;
-  }
-  if (parentStepId && nodeById.has(`inq:${parentStepId}`)) {
-    return `inq:${parentStepId}`;
-  }
-  return null;
+interface ThreadLink {
+  from: string;
+  to: string;
+  reasons: ConnectionReason[];
+  strength: number;
 }
 
-function appendIntraStepEdges(
-  stepId: string,
-  activeSources: Array<[SourceId, { sourceName: string; tier: SourceTier; count: number }]>,
-  clusterEntities: TrailStep['response']['graph']['entities'],
-  satellites: SearchRecord[],
-  nodeById: Map<string, BoardNode>,
-  edges: BoardEdge[],
-) {
-  const inqId = `inq:${stepId}`;
+/** Graphs saved before typed links carry only the shared entity names. */
+function stepLinks(step: TrailStep): ThreadLink[] {
+  return step.response.graph.edges.map((e) => ({
+    from: e.from,
+    to: e.to,
+    reasons:
+      e.reasons ?? e.sharedEntities.map((value) => ({ kind: 'entity' as const, value })),
+    strength: e.strength ?? e.weight,
+  }));
+}
 
-  for (const [sid, info] of activeSources) {
-    const sNodeId = `src:${stepId}:${sid}`;
-    if (nodeById.has(inqId) && nodeById.has(sNodeId)) {
-      edges.push({
-        id: `e:${inqId}->${sNodeId}`,
-        fromId: inqId,
-        toId: sNodeId,
-        kind: 'inquiry_source',
-        color: TIER_COLOR[info.tier],
-        stepId,
-      });
+interface Thread {
+  reason: ConnectionReason;
+  /** Records that share the thread's reference. */
+  members: SearchRecord[];
+  /** Records placed here only because a partner is here. */
+  attached: SearchRecord[];
+}
+
+const reasonKey = (r: ConnectionReason) => `${r.kind}:${r.value}`;
+
+/**
+ * Greedy: the reference tying the most unplaced records (weighted by how
+ * strong a link it is) becomes the next thread, until none ties two.
+ * A linked record left over joins its strongest partner's thread.
+ */
+function groupIntoThreads(
+  visible: SearchRecord[],
+  links: ThreadLink[],
+  entities: BridgeEntity[],
+): { threads: Thread[]; unlinked: SearchRecord[]; threadOf: Map<string, Thread> } {
+  const corroborated = new Set(
+    entities.filter((e) => e.sourceCount >= 2).map((e) => e.name),
+  );
+  const refs = new Map<string, { reason: ConnectionReason; ids: Set<string>; weight: number }>();
+  for (const link of links) {
+    for (const reason of link.reasons) {
+      const key = reasonKey(reason);
+      let ref = refs.get(key);
+      if (!ref) {
+        const weight =
+          reason.kind !== 'entity' ? 3 : corroborated.has(reason.value) ? 2 : 1;
+        ref = { reason, ids: new Set(), weight };
+        refs.set(key, ref);
+      }
+      ref.ids.add(link.from);
+      ref.ids.add(link.to);
     }
   }
 
-  for (const ent of clusterEntities) {
-    const eNodeId = `ent:${stepId}:${ent.id}`;
-    if (!nodeById.has(eNodeId)) continue;
-    for (const sid of ent.sourceIds) {
-      const sNodeId = `src:${stepId}:${sid}`;
-      if (nodeById.has(sNodeId)) {
-        edges.push({
-          id: `e:${sNodeId}->${eNodeId}`,
-          fromId: sNodeId,
-          toId: eNodeId,
-          kind: 'source_entity',
-          color: '#d99b38',
-          stepId,
-        });
+  const threadOf = new Map<string, Thread>();
+  const threads: Thread[] = [];
+  for (;;) {
+    let best: { reason: ConnectionReason; ids: Set<string> } | null = null;
+    let bestScore = 0;
+    for (const ref of refs.values()) {
+      let free = 0;
+      for (const id of ref.ids) if (!threadOf.has(id)) free += 1;
+      if (free < 2) continue;
+      if (free * ref.weight > bestScore) {
+        best = ref;
+        bestScore = free * ref.weight;
       }
     }
+    if (!best) break;
+    const ids = best.ids;
+    const thread: Thread = {
+      reason: best.reason,
+      members: visible.filter((r) => ids.has(r.id) && !threadOf.has(r.id)),
+      attached: [],
+    };
+    for (const r of thread.members) threadOf.set(r.id, thread);
+    threads.push(thread);
   }
 
-  for (const rec of satellites) {
-    const rNodeId = `rec:${stepId}:${rec.id}`;
-    if (!nodeById.has(rNodeId)) continue;
-
-    const sNodeId = `src:${stepId}:${rec.sourceId}`;
-    if (nodeById.has(sNodeId)) {
-      edges.push({
-        id: `e:${sNodeId}->${rNodeId}`,
-        fromId: sNodeId,
-        toId: rNodeId,
-        kind: 'source_record',
-        color: TIER_COLOR[rec.tier],
-        stepId,
-      });
-    }
-
-    for (const ent of clusterEntities) {
-      if (ent.recordIds.includes(rec.id)) {
-        const eNodeId = `ent:${stepId}:${ent.id}`;
-        if (nodeById.has(eNodeId)) {
-          edges.push({
-            id: `e:${eNodeId}->${rNodeId}`,
-            fromId: eNodeId,
-            toId: rNodeId,
-            kind: 'entity_record',
-            color: '#d99b38',
-            stepId,
-          });
-        }
-      }
+  const unlinked: SearchRecord[] = [];
+  for (const rec of visible) {
+    if (threadOf.has(rec.id)) continue;
+    const partnerThread = links
+      .filter((l) => l.from === rec.id || l.to === rec.id)
+      .sort((a, b) => b.strength - a.strength)
+      .map((l) => threadOf.get(l.from === rec.id ? l.to : l.from))
+      .find((t): t is Thread => Boolean(t));
+    if (partnerThread) {
+      partnerThread.attached.push(rec);
+      threadOf.set(rec.id, partnerThread);
+    } else {
+      unlinked.push(rec);
     }
   }
+  return { threads, unlinked, threadOf };
+}
+
+/**
+ * The bridge entity heading a thread. Identifier and citation threads get a
+ * stand-in entity so the head card can be focused, pinned and branched from.
+ */
+function threadEntity(
+  thread: Thread,
+  entities: BridgeEntity[],
+  visible: SearchRecord[],
+): BridgeEntity {
+  if (thread.reason.kind === 'entity') {
+    const found = entities.find((e) => e.name === thread.reason.value);
+    if (found) return found;
+  }
+  const value = thread.reason.value;
+  // Quoted titles are stored in curly quotes.
+  const name = value.startsWith('“') ? value.slice(1, -1) : value;
+  const sourceIds = Array.from(new Set(thread.members.map((r) => r.sourceId)));
+  return {
+    id: `ref:${normalizeEntityKey(`${thread.reason.kind} ${name}`)}`,
+    name,
+    normalized: normalizeEntityKey(name),
+    kind: 'concept',
+    recordIds: thread.members.map((r) => r.id).filter((id) => visible.some((r) => r.id === id)),
+    sourceIds,
+    sourceCount: sourceIds.length,
+    score: 0,
+  };
+}
+
+function threadKindLabel(reason: ConnectionReason, entity: BridgeEntity): string {
+  if (reason.kind === 'identifier') return 'shared ID';
+  if (reason.kind === 'citation') {
+    return reason.value.startsWith('“') ? 'quoted title' : 'cited site';
+  }
+  return `${entity.sourceCount} src`;
 }
 
 export function buildBoardLayout(
@@ -228,7 +237,6 @@ export function buildBoardLayout(
     }
 
     const maxSources = density === 'compact' ? 6 : 8;
-    const maxEntities = density === 'compact' ? 6 : 10;
     const baseRecordCap = density === 'compact' ? 8 : 16;
 
     const activeSources = Array.from(sourceMap.entries())
@@ -236,9 +244,21 @@ export function buildBoardLayout(
       .slice(0, maxSources);
     const sourceRank = new Map(activeSources.map(([sid], idx) => [sid, idx]));
 
-    const clusterEntities = step.response.graph.entities.slice(0, maxEntities);
-
-    const selectedRecords: SearchRecord[] = records.slice(0, baseRecordCap);
+    // Threads: keep the top half by relevance, then fill with linked records
+    // first, so threads aren't cut off by the cap.
+    let selectedRecords: SearchRecord[] = records.slice(0, baseRecordCap);
+    if (mode === 'flow') {
+      const linked = new Set(
+        step.response.graph.edges.flatMap((e) => [e.from, e.to]),
+      );
+      const head = records.slice(0, Math.ceil(baseRecordCap / 2));
+      const rest = records.slice(head.length);
+      selectedRecords = [
+        ...head,
+        ...rest.filter((r) => linked.has(r.id)),
+        ...rest.filter((r) => !linked.has(r.id)),
+      ].slice(0, baseRecordCap);
+    }
     const seenIds = new Set(selectedRecords.map((r) => r.id));
 
     if (expandedSources && expandedSources.size > 0) {
@@ -269,90 +289,118 @@ export function buildBoardLayout(
 
     return {
       records,
-      activeSources,
-      clusterEntities,
+      sourceMap,
       visibleSatellites,
       hiddenRecordCount,
     };
   };
 
+  if (mode === 'matrix' || mode === 'timeline') {
+    const views: StepView[] = trail.map((step, clusterIndex) => {
+      const c = extractStepCollections(step);
+      return {
+        step,
+        clusterIndex,
+        records: c.records,
+        visible: c.visibleSatellites,
+        hiddenRecordCount: c.hiddenRecordCount,
+      };
+    });
+    const built = (mode === 'matrix' ? buildMatrixLayout : buildTimelineLayout)(
+      trail,
+      views,
+      density,
+    );
+    return { ...built, bounds: computeBounds(built.nodes, built.zones) };
+  }
+
   if (mode === 'flow') {
+    // Threads: each column is one shared reference (a name, an identifier or
+    // a citation) with the records it ties together stacked under it.
+    // Records tied to nothing sit apart, grouped by source.
     const hopZonesByStepId = new Map<string, BoardZone>();
     const placedZones: BoardZone[] = [];
     const childCountByParent = new Map<string, number>();
 
-    const padX = 24;
-    const headerH = 44;
-    const padBottom = 24;
-    const inqW = 276;
-    const inqH = 92;
-    const srcW = 168;
-    const srcH = 46;
-    const srcGapX = 12;
-    const srcGapY = 12;
-    const entW = 180;
-    const entH = 50;
-    const entGapX = 12;
-    const entGapY = 12;
-    const recW = 232;
-    const recH = 94;
-    const recGapX = 14;
-    const recGapY = 14;
+    const PAD_X = 40;
+    const HEADER_H = 44;
+    const PAD_BOTTOM = 36;
+    const INQ_W = 276;
+    const INQ_H = 92;
+    const INQ_TOP = HEADER_H + 20;
+    const INQ_GAP = 64;
+    const COL_W = 240;
+    const HEAD_H = 50;
+    const HEAD_GAP = 32;
+    const REC_H = 94;
+    const REC_GAP = 24;
+    const THREAD_GAP = 96;
+    const LOOSE_PER_COL = 5;
+    const LOOSE_COL_GAP = 40;
+
+    const stackH = (n: number) => (n > 0 ? n * REC_H + (n - 1) * REC_GAP : 0);
 
     trail.forEach((step, clusterIndex) => {
-      const {
-        records,
-        activeSources,
-        clusterEntities,
+      const { records, sourceMap, visibleSatellites, hiddenRecordCount } =
+        extractStepCollections(step);
+      const visibleIds = new Set(visibleSatellites.map((r) => r.id));
+      const links = stepLinks(step).filter(
+        (l) => visibleIds.has(l.from) && visibleIds.has(l.to),
+      );
+      const entities = step.response.graph.entities;
+      const { threads, unlinked, threadOf } = groupIntoThreads(
         visibleSatellites,
-        hiddenRecordCount,
-      } = extractStepCollections(step);
+        links,
+        entities,
+      );
 
-      const srcCols = Math.min(4, activeSources.length);
-      const maxSrcRowW =
-        srcCols > 0 ? srcCols * srcW + (srcCols - 1) * srcGapX : 0;
+      const sourcesByCount = Array.from(sourceMap.entries()).sort(
+        (a, b) => b[1].count - a[1].count,
+      );
+      const sourceOrder = new Map(sourcesByCount.map(([sid], i) => [sid, i]));
+      const loose = [...unlinked].sort(
+        (a, b) =>
+          (sourceOrder.get(a.sourceId) ?? 99) - (sourceOrder.get(b.sourceId) ?? 99),
+      );
+      const looseCols = Math.ceil(loose.length / LOOSE_PER_COL);
+      const looseW =
+        looseCols > 0 ? looseCols * COL_W + (looseCols - 1) * LOOSE_COL_GAP : 0;
 
-      const entCols = Math.min(4, clusterEntities.length);
-      const maxEntRowW =
-        entCols > 0 ? entCols * entW + (entCols - 1) * entGapX : 0;
-
-      const recCols = Math.min(4, visibleSatellites.length);
-      const maxRecRowW =
-        recCols > 0 ? recCols * recW + (recCols - 1) * recGapX : 0;
-
-      const maxRowWidth = Math.max(inqW, maxSrcRowW, maxEntRowW, maxRecRowW);
-      const zoneWidth = Math.max(540, maxRowWidth + padX * 2);
-
-      // Compute vertical tier offsets relative to zone top
-      let curY = headerH;
-      const inqLocalY = curY;
-      curY += inqH;
-
-      let srcStartLocalY = curY;
-      if (activeSources.length > 0) {
-        curY += 48;
-        srcStartLocalY = curY;
-        const srcRows = Math.ceil(activeSources.length / 4);
-        curY += srcRows * srcH + (srcRows - 1) * srcGapY;
+      const blockWidths = [
+        ...threads.map(() => COL_W),
+        ...(looseCols > 0 ? [looseW] : []),
+      ];
+      const rowW =
+        blockWidths.reduce((a, b) => a + b, 0) +
+        Math.max(0, blockWidths.length - 1) * THREAD_GAP;
+      const bodyH = Math.max(
+        0,
+        ...threads.map(
+          (t) => HEAD_H + HEAD_GAP + stackH(t.members.length + t.attached.length),
+        ),
+        looseCols > 0
+          ? HEAD_H + HEAD_GAP + stackH(Math.min(LOOSE_PER_COL, loose.length))
+          : 0,
+      );
+      const zoneWidth = Math.max(540, INQ_W + PAD_X * 2, rowW + PAD_X * 2);
+      // Source toggle chips wrap under the zone header (BoardZones); estimate
+      // their rows so the inquiry card clears them.
+      let chipRows = sourcesByCount.length > 0 ? 1 : 0;
+      let chipRowW = 0;
+      for (const [, info] of sourcesByCount) {
+        const w = (info.sourceName.length + String(info.count).length + 3) * 6.2 + 30;
+        if (chipRowW > 0 && chipRowW + w > zoneWidth - 28) {
+          chipRows += 1;
+          chipRowW = 0;
+        }
+        chipRowW += w + 6;
       }
-
-      let entStartLocalY = curY;
-      if (clusterEntities.length > 0) {
-        curY += 48;
-        entStartLocalY = curY;
-        const entRows = Math.ceil(clusterEntities.length / 4);
-        curY += entRows * entH + (entRows - 1) * entGapY;
-      }
-
-      let recStartLocalY = curY;
-      if (visibleSatellites.length > 0) {
-        curY += 50;
-        recStartLocalY = curY;
-        const recRows = Math.ceil(visibleSatellites.length / 4);
-        curY += recRows * recH + (recRows - 1) * recGapY;
-      }
-
-      const zoneHeight = Math.max(188, curY + padBottom);
+      const inqTop = INQ_TOP + chipRows * 26;
+      const bodyTop = inqTop + INQ_H + INQ_GAP;
+      const zoneHeight = Math.max(
+        188,
+        bodyH > 0 ? bodyTop + bodyH + PAD_BOTTOM : inqTop + INQ_H + PAD_BOTTOM,
+      );
 
       const parentZone =
         step.parentStepId && hopZonesByStepId.has(step.parentStepId)
@@ -361,34 +409,30 @@ export function buildBoardLayout(
 
       let ox = 0;
       let oy = 0;
-
       if (!parentZone) {
-        oy = 0;
         const rootZones = placedZones.filter((z) => z.y === 0);
-        const placedRootRight = rootZones.reduce(
-          (max, z) => Math.max(max, z.x + z.width),
-          0,
-        );
-        ox = rootZones.length > 0 ? placedRootRight + 72 : 0;
+        ox =
+          rootZones.length > 0
+            ? rootZones.reduce((max, z) => Math.max(max, z.x + z.width), 0) + 72
+            : 0;
       } else {
         const sibIdx = childCountByParent.get(parentZone.id) ?? 0;
         childCountByParent.set(parentZone.id, sibIdx + 1);
-
         oy = parentZone.y + parentZone.height + 96;
-        const desiredCenterX = parentZone.x + parentZone.width / 2;
-        ox = desiredCenterX - zoneWidth / 2 + sibIdx * (zoneWidth + 72);
-
-        // Push right cleanly if overlapping any placed zone in the same vertical band
-        for (let attempt = 0; attempt < 24; attempt += 1) {
-          const overlap = placedZones.find((z) => {
-            const hOverlap = z.x < ox + zoneWidth + 24 && z.x + z.width > ox - 24;
-            const vOverlap =
-              z.y < oy + zoneHeight + 24 && z.y + z.height > oy - 24;
-            return hOverlap && vOverlap;
-          });
-          if (!overlap) break;
-          ox = overlap.x + overlap.width + 72;
-        }
+        ox = parentZone.x + parentZone.width / 2 - zoneWidth / 2 + sibIdx * (zoneWidth + 72);
+      }
+      // Push right past any zone it would overlap. Roots need this too: a
+      // child pushed right can sit under the next root's slot.
+      for (let attempt = 0; attempt < 24; attempt += 1) {
+        const overlap = placedZones.find(
+          (z) =>
+            z.x < ox + zoneWidth + 24 &&
+            z.x + z.width > ox - 24 &&
+            z.y < oy + zoneHeight + 24 &&
+            z.y + z.height > oy - 24,
+        );
+        if (!overlap) break;
+        ox = overlap.x + overlap.width + 72;
       }
 
       const zone: BoardZone = {
@@ -398,10 +442,11 @@ export function buildBoardLayout(
           step.response.queryPlan.coreQuery || step.label,
           36,
         )}`,
-        subtitle:
+        subtitle: `${
           hiddenRecordCount > 0
-            ? `${visibleSatellites.length} of ${records.length} leads on board · ${clusterEntities.length} bridges`
-            : `${records.length} leads · ${clusterEntities.length} bridges`,
+            ? `${visibleSatellites.length} of ${records.length}`
+            : records.length
+        } leads · ${threads.length} thread${threads.length === 1 ? '' : 's'}`,
         x: ox,
         y: oy,
         width: zoneWidth,
@@ -409,14 +454,18 @@ export function buildBoardLayout(
         clusterIndex,
         kind: 'hop',
         hiddenRecordCount,
+        sources: sourcesByCount.map(([sid, info]) => ({
+          key: `src:${step.id}:${sid}`,
+          name: info.sourceName,
+          color: TIER_COLOR[info.tier],
+          count: info.count,
+        })),
+        labels: [],
       };
       zones.push(zone);
       placedZones.push(zone);
       hopZonesByStepId.set(step.id, zone);
 
-      const cx = ox + zoneWidth / 2;
-
-      // Tier 0: Head Inquiry Card
       const inqId = `inq:${step.id}`;
       const inqNode: BoardNode = {
         id: inqId,
@@ -424,105 +473,18 @@ export function buildBoardLayout(
         type: 'inquiry',
         label: step.response.queryPlan.coreQuery || step.label,
         sublabel: `${step.lens} · ${records.length} leads`,
-        x: Math.round(cx - inqW / 2),
-        y: Math.round(oy + inqLocalY),
-        width: inqW,
-        height: inqH,
-        color: '#d99b38',
+        x: Math.round(ox + zoneWidth / 2 - INQ_W / 2),
+        y: oy + inqTop,
+        width: INQ_W,
+        height: INQ_H,
+        color: SIGNAL,
         count: records.length,
         clusterIndex,
       };
       nodes.push(inqNode);
       nodeById.set(inqId, inqNode);
 
-      // Tier 1: Source Platform Row(s) centered below Head Inquiry
-      const sourceXMap = new Map<SourceId, number>();
-      activeSources.forEach(([sid, info], sIdx) => {
-        const rowIdx = Math.floor(sIdx / 4);
-        const colIdx = sIdx % 4;
-        const rowCount = Math.min(4, activeSources.length - rowIdx * 4);
-        const rowW = rowCount * srcW + (rowCount - 1) * srcGapX;
-        const x = Math.round(cx - rowW / 2 + colIdx * (srcW + srcGapX));
-        const y = Math.round(oy + srcStartLocalY + rowIdx * (srcH + srcGapY));
-        const sNodeId = `src:${step.id}:${sid}`;
-        sourceXMap.set(sid, x + srcW / 2);
-
-        const sNode: BoardNode = {
-          id: sNodeId,
-          stepId: step.id,
-          type: 'source',
-          label: info.sourceName,
-          sublabel: `${info.count} hit${info.count === 1 ? '' : 's'}`,
-          x,
-          y,
-          width: srcW,
-          height: srcH,
-          color: TIER_COLOR[info.tier],
-          tier: info.tier,
-          sourceId: sid,
-          count: info.count,
-          clusterIndex,
-        };
-        nodes.push(sNode);
-        nodeById.set(sNodeId, sNode);
-      });
-
-      // Tier 2: Bridge Entities sorted by weighted mean X of connected sources
-      const sortedEntities = [...clusterEntities].sort((a, b) => {
-        const avgX = (ent: typeof a) => {
-          let sum = 0;
-          let cnt = 0;
-          for (const sid of ent.sourceIds) {
-            const sx = sourceXMap.get(sid);
-            if (sx !== undefined) {
-              sum += sx;
-              cnt += 1;
-            }
-          }
-          return cnt > 0 ? sum / cnt : Infinity;
-        };
-        return avgX(a) - avgX(b);
-      });
-
-      sortedEntities.forEach((ent, eIdx) => {
-        const rowIdx = Math.floor(eIdx / 4);
-        const colIdx = eIdx % 4;
-        const rowCount = Math.min(4, sortedEntities.length - rowIdx * 4);
-        const rowW = rowCount * entW + (rowCount - 1) * entGapX;
-        const x = Math.round(cx - rowW / 2 + colIdx * (entW + entGapX));
-        const y = Math.round(oy + entStartLocalY + rowIdx * (entH + entGapY));
-
-        const eNodeId = `ent:${step.id}:${ent.id}`;
-        const eNode: BoardNode = {
-          id: eNodeId,
-          stepId: step.id,
-          type: 'entity',
-          label: truncateText(ent.name, 22),
-          sublabel: `${ent.sourceCount} src · ${ent.recordIds.length} rec`,
-          x,
-          y,
-          width: entW,
-          height: entH,
-          color: ent.sourceCount >= 2 ? '#d99b38' : '#94a3b8',
-          entity: ent,
-          count: ent.recordIds.length,
-          clusterIndex,
-        };
-        nodes.push(eNode);
-        nodeById.set(eNodeId, eNode);
-        entityNodesAcrossHops.push({ node: eNode, normalized: ent.normalized });
-      });
-
-      // Tier 3: Evidence Cards centered grid below Bridge Entities
-      visibleSatellites.forEach((rec, rIdx) => {
-        const rowIdx = Math.floor(rIdx / 4);
-        const colIdx = rIdx % 4;
-        const rowCount = Math.min(4, visibleSatellites.length - rowIdx * 4);
-        const rowW = rowCount * recW + (rowCount - 1) * recGapX;
-        const x = Math.round(cx - rowW / 2 + colIdx * (recW + recGapX));
-        const y = Math.round(oy + recStartLocalY + rowIdx * (recH + recGapY));
-
-        const globalRecIndex = records.findIndex((r) => r.id === rec.id) + 1;
+      const placeRecord = (rec: SearchRecord, x: number, y: number) => {
         const rNodeId = `rec:${step.id}:${rec.id}`;
         const rNode: BoardNode = {
           id: rNodeId,
@@ -530,29 +492,135 @@ export function buildBoardLayout(
           type: 'record',
           label: truncateText(rec.title, 46),
           sublabel: rec.sourceName,
-          x,
-          y,
-          width: recW,
-          height: recH,
+          x: Math.round(x),
+          y: Math.round(y),
+          width: COL_W,
+          height: REC_H,
           color: TIER_COLOR[rec.tier],
           tier: rec.tier,
           sourceId: rec.sourceId,
           record: rec,
-          recordIndex: globalRecIndex,
+          recordIndex: records.findIndex((r) => r.id === rec.id) + 1,
           clusterIndex,
         };
         nodes.push(rNode);
         nodeById.set(rNodeId, rNode);
-      });
+        return rNode;
+      };
 
-      appendIntraStepEdges(
-        step.id,
-        activeSources,
-        sortedEntities,
-        visibleSatellites,
-        nodeById,
-        edges,
-      );
+      let cursorX = ox + (zoneWidth - rowW) / 2;
+      const blockTop = oy + bodyTop;
+
+      for (const thread of threads) {
+        const entity = threadEntity(thread, entities, visibleSatellites);
+        const corroborated = thread.reason.kind !== 'entity' || entity.sourceCount >= 2;
+        const color = corroborated ? SIGNAL : INK[600];
+        const offBoard = entity.recordIds.filter((id) => !visibleIds.has(id)).length;
+        const headId = `ent:${step.id}:${entity.id}`;
+        const headNode: BoardNode = {
+          id: headId,
+          stepId: step.id,
+          type: 'entity',
+          label: truncateText(entity.name, 22),
+          sublabel: `${threadKindLabel(thread.reason, entity)} · ${entity.recordIds.length} rec${
+            offBoard > 0 ? ` · +${offBoard} off-board` : ''
+          }`,
+          x: Math.round(cursorX),
+          y: blockTop,
+          width: COL_W,
+          height: HEAD_H,
+          color,
+          entity,
+          count: entity.recordIds.length,
+          clusterIndex,
+        };
+        nodes.push(headNode);
+        nodeById.set(headId, headNode);
+        entityNodesAcrossHops.push({ node: headNode, normalized: entity.normalized });
+
+        edges.push({
+          id: `e:${inqId}->${headId}`,
+          fromId: inqId,
+          toId: headId,
+          kind: 'inquiry_source',
+          color,
+          stepId: step.id,
+          structural: true,
+        });
+
+        let y = blockTop + HEAD_H + HEAD_GAP;
+        for (const rec of thread.members) {
+          const rNode = placeRecord(rec, cursorX, y);
+          edges.push({
+            id: `e:${headId}->${rNode.id}`,
+            fromId: headId,
+            toId: rNode.id,
+            kind: 'entity_record',
+            color,
+            stepId: step.id,
+            weak: !corroborated,
+            reasons: [thread.reason],
+            structural: true,
+            spine: true,
+          });
+          y += REC_H + REC_GAP;
+        }
+        for (const rec of thread.attached) {
+          placeRecord(rec, cursorX, y);
+          y += REC_H + REC_GAP;
+        }
+        cursorX += COL_W + THREAD_GAP;
+      }
+
+      if (loose.length > 0) {
+        zone.labels!.push({
+          x: Math.round(cursorX - ox),
+          y: bodyTop + HEAD_H / 2 - 8,
+          text: `Unlinked leads · ${loose.length}`,
+        });
+        loose.forEach((rec, i) => {
+          const col = Math.floor(i / LOOSE_PER_COL);
+          const row = i % LOOSE_PER_COL;
+          placeRecord(
+            rec,
+            cursorX + col * (COL_W + LOOSE_COL_GAP),
+            blockTop + HEAD_H + HEAD_GAP + row * (REC_H + REC_GAP),
+          );
+        });
+      }
+
+      // Links the thread heads don't already show: across threads, and to
+      // records that joined a thread through a partner.
+      for (const link of links) {
+        const tFrom = threadOf.get(link.from);
+        const tTo = threadOf.get(link.to);
+        const sameThread = Boolean(tFrom && tFrom === tTo);
+        if (
+          sameThread &&
+          tFrom!.members.some((r) => r.id === link.from) &&
+          tFrom!.members.some((r) => r.id === link.to) &&
+          link.reasons.some((r) => reasonKey(r) === reasonKey(tFrom!.reason))
+        ) {
+          continue;
+        }
+        const fromId = `rec:${step.id}:${link.from}`;
+        const toId = `rec:${step.id}:${link.to}`;
+        edges.push({
+          id: `rl:${fromId}__${toId}`,
+          fromId,
+          toId,
+          kind: 'record_link',
+          color: link.strength >= 3 ? SIGNAL : INK[500],
+          stepId: step.id,
+          weak: link.strength < 2,
+          reasons: link.reasons,
+          strength: link.strength,
+          // A shared name is already on the thread head; identifiers and
+          // citations are the trails worth seeing without a click.
+          structural: sameThread || link.strength >= 3,
+          spine: sameThread,
+        });
+      }
 
       if (step.parentStepId) {
         const parentSourceId = resolveSpawnNodeId(
@@ -566,339 +634,13 @@ export function buildBoardLayout(
             fromId: parentSourceId,
             toId: inqId,
             kind: 'trail',
-            color: '#d99b38',
+            color: SIGNAL,
             stepId: step.id,
             label: step.spawnedFromLabel,
           });
         }
       }
     });
-  } else if (mode === 'zones') {
-    const zoneWidth = 780;
-    const colGap = 72;
-    const rowGap = 60;
-    const colBottomY = [0, 0];
-
-    trail.forEach((step, clusterIndex) => {
-      const {
-        records,
-        activeSources,
-        clusterEntities,
-        visibleSatellites,
-        hiddenRecordCount,
-      } = extractStepCollections(step);
-
-      const colIdx = colBottomY[0] <= colBottomY[1] ? 0 : 1;
-      const ox = colIdx * (zoneWidth + colGap);
-      const oy = colBottomY[colIdx];
-
-      const leftH =
-        activeSources.length * 54 +
-        (activeSources.length > 0 && clusterEntities.length > 0 ? 14 : 0) +
-        clusterEntities.length * 58;
-      const rightRows = Math.ceil(visibleSatellites.length / 2);
-      const rightH = Math.max(0, rightRows * 108 - 12);
-      const bodyH = Math.max(100, leftH, rightH);
-      const zoneHeight = 46 + 76 + 18 + bodyH + 20;
-
-      colBottomY[colIdx] = oy + zoneHeight + rowGap;
-
-      zones.push({
-        id: `zone:${step.id}`,
-        stepId: step.id,
-        title: `CASE ZONE #${String(clusterIndex + 1).padStart(2, '0')} · ${truncateText(
-          step.response.queryPlan.coreQuery || step.label,
-          36,
-        )}`,
-        subtitle:
-          hiddenRecordCount > 0
-            ? `${visibleSatellites.length} of ${records.length} leads on board · ${clusterEntities.length} bridges`
-            : `${records.length} leads · ${clusterEntities.length} bridges`,
-        x: ox,
-        y: oy,
-        width: zoneWidth,
-        height: zoneHeight,
-        clusterIndex,
-        kind: 'hop',
-        hiddenRecordCount,
-      });
-
-      const inqId = `inq:${step.id}`;
-      const inqNode: BoardNode = {
-        id: inqId,
-        stepId: step.id,
-        type: 'inquiry',
-        label: step.response.queryPlan.coreQuery || step.label,
-        sublabel: `${step.lens} · ${records.length} leads`,
-        x: ox + 20,
-        y: oy + 46,
-        width: 740,
-        height: 76,
-        color: '#d99b38',
-        count: records.length,
-        clusterIndex,
-      };
-      nodes.push(inqNode);
-      nodeById.set(inqId, inqNode);
-
-      const bodyY = oy + 46 + 76 + 18;
-      let leftCursorY = bodyY;
-
-      activeSources.forEach(([sid, info]) => {
-        const sNodeId = `src:${step.id}:${sid}`;
-        const sNode: BoardNode = {
-          id: sNodeId,
-          stepId: step.id,
-          type: 'source',
-          label: info.sourceName,
-          sublabel: `${info.count} hit${info.count === 1 ? '' : 's'}`,
-          x: ox + 20,
-          y: leftCursorY,
-          width: 212,
-          height: 46,
-          color: TIER_COLOR[info.tier],
-          tier: info.tier,
-          sourceId: sid,
-          count: info.count,
-          clusterIndex,
-        };
-        nodes.push(sNode);
-        nodeById.set(sNodeId, sNode);
-        leftCursorY += 54;
-      });
-
-      if (activeSources.length > 0 && clusterEntities.length > 0) {
-        leftCursorY += 14;
-      }
-
-      clusterEntities.forEach((ent) => {
-        const eNodeId = `ent:${step.id}:${ent.id}`;
-        const eNode: BoardNode = {
-          id: eNodeId,
-          stepId: step.id,
-          type: 'entity',
-          label: truncateText(ent.name, 22),
-          sublabel: `${ent.sourceCount} src · ${ent.recordIds.length} rec`,
-          x: ox + 20,
-          y: leftCursorY,
-          width: 212,
-          height: 50,
-          color: ent.sourceCount >= 2 ? '#d99b38' : '#94a3b8',
-          entity: ent,
-          count: ent.recordIds.length,
-          clusterIndex,
-        };
-        nodes.push(eNode);
-        nodeById.set(eNodeId, eNode);
-        entityNodesAcrossHops.push({ node: eNode, normalized: ent.normalized });
-        leftCursorY += 58;
-      });
-
-      visibleSatellites.forEach((rec, rIdx) => {
-        const col = rIdx % 2;
-        const row = Math.floor(rIdx / 2);
-        const globalRecIndex = records.findIndex((r) => r.id === rec.id) + 1;
-        const rNodeId = `rec:${step.id}:${rec.id}`;
-        const rNode: BoardNode = {
-          id: rNodeId,
-          stepId: step.id,
-          type: 'record',
-          label: truncateText(rec.title, 46),
-          sublabel: rec.sourceName,
-          x: ox + 248 + col * 260,
-          y: bodyY + row * 108,
-          width: 248,
-          height: 94,
-          color: TIER_COLOR[rec.tier],
-          tier: rec.tier,
-          sourceId: rec.sourceId,
-          record: rec,
-          recordIndex: globalRecIndex,
-          clusterIndex,
-        };
-        nodes.push(rNode);
-        nodeById.set(rNodeId, rNode);
-      });
-
-      appendIntraStepEdges(
-        step.id,
-        activeSources,
-        clusterEntities,
-        visibleSatellites,
-        nodeById,
-        edges,
-      );
-
-      if (step.parentStepId) {
-        const parentSourceId = resolveSpawnNodeId(
-          step.spawnedFromNodeId,
-          step.parentStepId,
-          nodeById,
-        );
-        if (parentSourceId) {
-          edges.push({
-            id: `trail:${parentSourceId}->${inqId}`,
-            fromId: parentSourceId,
-            toId: inqId,
-            kind: 'trail',
-            color: '#d99b38',
-            stepId: step.id,
-            label: step.spawnedFromLabel,
-          });
-        }
-      }
-    });
-  } else {
-    // Timeline Chronological Lanes
-    const laneCounts = new Map<EraId, number>();
-    ERA_DEFS.forEach((e) => laneCounts.set(e.id, 0));
-
-    const laneWidth = 260;
-    const laneStride = 284;
-    const allStepEntities: Array<{
-      step: TrailStep;
-      clusterIndex: number;
-      entities: TrailStep['response']['graph']['entities'];
-    }> = [];
-
-    trail.forEach((step, clusterIndex) => {
-      const { records, clusterEntities, visibleSatellites } =
-        extractStepCollections(step);
-
-      const inqId = `inq:${step.id}`;
-      const inqNode: BoardNode = {
-        id: inqId,
-        stepId: step.id,
-        type: 'inquiry',
-        label: step.response.queryPlan.coreQuery || step.label,
-        sublabel: `Hop ${clusterIndex + 1} · ${records.length} leads`,
-        x: clusterIndex * 286,
-        y: -146,
-        width: CARD_SIZE.inquiry.width,
-        height: CARD_SIZE.inquiry.height,
-        color: '#d99b38',
-        count: records.length,
-        clusterIndex,
-      };
-      nodes.push(inqNode);
-      nodeById.set(inqId, inqNode);
-
-      if (step.parentStepId) {
-        const parentSourceId = resolveSpawnNodeId(
-          step.spawnedFromNodeId,
-          step.parentStepId,
-          nodeById,
-        );
-        if (parentSourceId) {
-          edges.push({
-            id: `trail:${parentSourceId}->${inqId}`,
-            fromId: parentSourceId,
-            toId: inqId,
-            kind: 'trail',
-            color: '#d99b38',
-            stepId: step.id,
-            label: step.spawnedFromLabel,
-          });
-        }
-      }
-
-      visibleSatellites.forEach((rec) => {
-        const era = classifyRecordEra(rec);
-        const eraIdx = ERA_DEFS.findIndex((e) => e.id === era.id);
-        const slot = laneCounts.get(era.id) ?? 0;
-        laneCounts.set(era.id, slot + 1);
-
-        const globalRecIndex = records.findIndex((r) => r.id === rec.id) + 1;
-        const rNodeId = `rec:${step.id}:${rec.id}`;
-        const rNode: BoardNode = {
-          id: rNodeId,
-          stepId: step.id,
-          type: 'record',
-          label: truncateText(rec.title, 46),
-          sublabel: rec.sourceName,
-          x: eraIdx * laneStride + 14,
-          y: 52 + slot * 108,
-          width: CARD_SIZE.record.width,
-          height: CARD_SIZE.record.height,
-          color: TIER_COLOR[rec.tier],
-          tier: rec.tier,
-          sourceId: rec.sourceId,
-          record: rec,
-          recordIndex: globalRecIndex,
-          clusterIndex,
-        };
-        nodes.push(rNode);
-        nodeById.set(rNodeId, rNode);
-      });
-
-      allStepEntities.push({ step, clusterIndex, entities: clusterEntities });
-    });
-
-    let maxLaneHeight = 190;
-    ERA_DEFS.forEach((era) => {
-      const cnt = laneCounts.get(era.id) ?? 0;
-      if (cnt > 0) {
-        maxLaneHeight = Math.max(maxLaneHeight, 52 + cnt * 108 + 12);
-      }
-    });
-
-    ERA_DEFS.forEach((era, eraIdx) => {
-      const cnt = laneCounts.get(era.id) ?? 0;
-      zones.push({
-        id: `era:${era.id}`,
-        title: era.label,
-        subtitle: `${cnt} record${cnt === 1 ? '' : 's'}`,
-        x: eraIdx * laneStride,
-        y: 0,
-        width: laneWidth,
-        height: maxLaneHeight,
-        kind: 'era',
-      });
-    });
-
-    // Place Bridge Entities across bottom thread bar to connect recurring actors across decades
-    let entCursor = 0;
-    const entYBase = maxLaneHeight + 56;
-    for (const group of allStepEntities) {
-      for (const ent of group.entities) {
-        const col = entCursor % 8;
-        const row = Math.floor(entCursor / 8);
-        const eNodeId = `ent:${group.step.id}:${ent.id}`;
-        const eNode: BoardNode = {
-          id: eNodeId,
-          stepId: group.step.id,
-          type: 'entity',
-          label: truncateText(ent.name, 22),
-          sublabel: `${ent.sourceCount} src · Hop ${group.clusterIndex + 1}`,
-          x: col * 204,
-          y: entYBase + row * 66,
-          width: CARD_SIZE.entity.width,
-          height: CARD_SIZE.entity.height,
-          color: ent.sourceCount >= 2 ? '#d99b38' : '#94a3b8',
-          entity: ent,
-          count: ent.recordIds.length,
-          clusterIndex: group.clusterIndex,
-        };
-        nodes.push(eNode);
-        nodeById.set(eNodeId, eNode);
-        entityNodesAcrossHops.push({ node: eNode, normalized: ent.normalized });
-        entCursor += 1;
-
-        for (const rid of ent.recordIds) {
-          const rNodeId = `rec:${group.step.id}:${rid}`;
-          if (nodeById.has(rNodeId)) {
-            edges.push({
-              id: `e:${eNodeId}->${rNodeId}`,
-              fromId: eNodeId,
-              toId: rNodeId,
-              kind: 'entity_record',
-              color: '#d99b38',
-              stepId: group.step.id,
-            });
-          }
-        }
-      }
-    }
   }
 
   // Cross-Hop Matches: link matching Bridge Entities across distinct investigation hops
@@ -930,10 +672,40 @@ export function buildBoardLayout(
           fromId: a.id,
           toId: b.id,
           kind: 'cross_hop',
-          color: '#9b7ede',
+          color: SIGNAL,
           stepId: b.stepId,
+          structural: true,
         });
         crossHopCount += 1;
+      }
+    }
+  }
+
+  // The same document surfacing in two hops is the plainest trail there is.
+  const recordNodesByUrl = new Map<string, BoardNode[]>();
+  for (const n of nodes) {
+    if (n.type !== 'record' || !n.record) continue;
+    const key = normalizeUrlForDedup(n.record.url);
+    if (!key) continue;
+    recordNodesByUrl.set(key, [...(recordNodesByUrl.get(key) ?? []), n]);
+  }
+  let sameRecordCount = 0;
+  for (const group of recordNodesByUrl.values()) {
+    for (let i = 0; i < group.length && sameRecordCount < 18; i += 1) {
+      for (let j = i + 1; j < group.length && sameRecordCount < 18; j += 1) {
+        const a = group[i];
+        const b = group[j];
+        if (a.stepId === b.stepId) continue;
+        edges.push({
+          id: `cross_hop:${a.id}__${b.id}`,
+          fromId: a.id,
+          toId: b.id,
+          kind: 'cross_hop',
+          color: SIGNAL,
+          stepId: b.stepId,
+          structural: true,
+        });
+        sameRecordCount += 1;
       }
     }
   }

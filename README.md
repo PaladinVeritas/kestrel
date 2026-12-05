@@ -2,7 +2,7 @@
 
 **Live Workspace:** [https://sudokestrel.com](https://sudokestrel.com)
 
-A calm, zero-account research workspace for journalists, OSINT analysts, historians, and deep-web investigators. Instead of SEO clutter or generic chat summaries, **Kestrel** sweeps natural prompts across **26 specialized primary-record, archival, scholarly, corporate, community, and deleted-web sources**—surfacing **cross-source Bridge Entities**, a **deterministic Evidence Digest**, curated **Deep Vault Launchers**, and an interactive **Infinite Evidence Whiteboard**.
+A calm, zero-account research workspace for journalists, OSINT analysts, historians, and deep-web investigators. Instead of SEO clutter or generic chat summaries, **Kestrel** sweeps natural prompts across **25 specialized primary-record, archival, scholarly, corporate, community, and deleted-web sources**—surfacing **cross-source Bridge Entities**, a **deterministic Evidence Digest**, curated **Deep Vault Launchers**, and an interactive **Infinite Evidence Whiteboard**.
 
 Built to run without accounts, tracking, or subscriptions — sustained voluntarily via [Ko-fi](https://ko-fi.com/artemisunchained).
 
@@ -17,13 +17,13 @@ Built to run without accounts, tracking, or subscriptions — sustained voluntar
   - **FOIA & Corporate** — *What does the official record say?* DocumentCloud, Federal Register, CourtListener, SEC EDGAR, IRS 990s, GLEIF, LittleSis.
   - **Deleted & Deep Web** — *What used to exist, or was never indexed?* Wayback CDX, Internet Archive, Open Library, Wikisource, GDELT, Wiby, Reddit's deleted-post archives. Old `esoteric` links and snapshots open in this mode.
 - **Instant Deterministic Evidence Digest**: Runs on every sweep at zero AI cost—computing a corroboration score (`High` / `Moderate` / `Sparse`), source-tier breakdown, earliest-to-latest chronology span, top cross-source Bridge Entities, and mode-specific insights.
-- **Infinite Evidence Whiteboard**: Switch anytime between **Flow** (top-to-bottom hierarchy), **Zones**, and **Chronological Timeline** (`Pre-1950` → `2020–Present`) across **Dark Slate** and **Clean Paper** surfaces. Drag cards, add sticky **Notes**, draw manual **Links**, filter with Spotlight, and follow multi-hop rabbit holes across branches.
+- **Infinite Evidence Whiteboard**: Switch anytime between **Threads** (records grouped under the name, identifier or citation they share, with unlinked leads set apart), **Matrix** (names across the top, one row per document, a dot where they meet), and **Timeline** (a scaled date axis with one lane per recurring name, undated leads in a side tray). Matrix and Timeline show each document once even when several hops found it. Drag cards (in Threads), add sticky **Notes**, draw manual **Links**, filter with Spotlight, and follow multi-hop rabbit holes across branches.
 - **Browser-Local Case Files & Exports**: Pin records and Bridge Entities into persistent browser-local Case Files with analyst notes and one-click **Markdown (`.md`)** and **JSON (`.json`)** dossier exports.
 - **Curated Deep Vault Launchers**: Pre-loaded queries for OCCRP Aleph, ICIJ Offshore Leaks, OpenSanctions, OpenCorporates, FEC Campaign Finance, CIA Reading Room, FBI Vault, The Black Vault, MuckRock FOIA, Sacred-Texts, WorldCat, and regional/social Web dorks. For an `@handle`, one-click profile launchers (WhatsMyName, X, Instagram, TikTok, Telegram, Linktree, Medium, Flickr, SoundCloud) cover platforms Kestrel doesn't query directly.
 
 ---
 
-## 26 Federated Connectors
+## 25 Federated Connectors
 
 | Tier | Connectors |
 | :--- | :--- |
@@ -31,7 +31,7 @@ Built to run without accounts, tracking, or subscriptions — sustained voluntar
 | **Rare Archives & Entities** | Wikipedia, Internet Archive, Open Library, Wikisource, Wikidata Entities |
 | **Scholarship** | OpenAlex, CrossRef, ORCID Researchers |
 | **Community & Forums** | Reddit *(PullPush, Arctic Shift fallback)*, Hacker News *(Algolia)*, Stack Exchange *(Security, Law, History, Skeptics)*, Handle Pivot *(GitHub, Bluesky, Mastodon, GitLab, Keybase proofs, DEV, X via FxTwitter & HN)* |
-| **Open Web, Video & Deep Snapshots** | Live Web API *(self-hosted SearXNG, or BYOK Tavily, Brave or Serper + 2/3-pass social dorking)*, Google News Press, YouTube, Wiby Indie Web, GDELT Global Press, Wayback Machine CDX *(Deleted & Deep mode, any domain query, or on-demand per card)* |
+| **Open Web & Deep Snapshots** | Live Web API *(self-hosted SearXNG, or BYOK Tavily, Brave or Serper + 2/3-pass social dorking)*, Google News Press, Wiby Indie Web, GDELT Global Press, Wayback Machine CDX *(Deleted & Deep mode, any domain query, or on-demand per card)* |
 
 ---
 
@@ -44,18 +44,9 @@ Kestrel works completely out of the box without any API keys. If you want AI-ass
 
 ---
 
-## Optional Local Relay
+## Source Health
 
-A single Node 20+ script with no dependencies (`public/relay/kestrel-relay.mjs`, downloadable from **Sources → Local relay**) that runs on `127.0.0.1:47823`. While it runs, the page fetches every source except the server's SearXNG itself, from your own IP, so the shared server does less work and its rate limits stop mattering. It also adds:
-
-- **WHOIS:** raw port-43 lookups (IANA → registry → registrar) on domain queries.
-- **Custom sources:** up to 10 of your own archive search APIs (JSON, mapped with dot paths) or RSS/Atom feeds, each with an optional Tor/SOCKS5 route (`--socks socks5h://127.0.0.1:9050`; required for `.onion`).
-
-```bash
-node kestrel-relay.mjs --origin https://your-kestrel-site
-```
-
-The relay answers only that origin and refuses private, loopback and link-local targets. CourtListener and Live Web keys go straight from the relay to the provider and never reach the server. **Sources → Source connectors** shows where each source runs right now (Browser, Relay, Server) and whether it has been answering reliably. Use **Test now** to check them on demand.
+**Sources → Source connectors** shows where each source runs right now (Browser or Server) and whether it has been answering reliably. Use **Test now** to check them on demand.
 
 ---
 

@@ -34,12 +34,7 @@ export async function searchHackerNews(
   ctx?: ConnectorRunContext,
 ): Promise<SearchRecord[]> {
   const target = detectOsintTarget(rawPrompt || query, { lens });
-  const searchTerm =
-    target?.kind === 'handle'
-      ? target.value
-      : target?.kind === 'domain'
-        ? target.value
-        : query.trim();
+  const searchTerm = target?.kind === 'handle' ? target.value : query.trim();
 
   if (!searchTerm) return [];
 

@@ -2,7 +2,6 @@ import { SearchLens, SearchRecord } from '@/types/search';
 import { OsintTarget } from '@/lib/osintDetect';
 import { ConnectorRunContext } from './http';
 import { ConnectorTaskBase, SweepQueries } from './browserDirectTasks';
-import { searchYouTube } from './youtube';
 import { FreeWebConfig, searchFreeWeb } from './freeWeb';
 import { searchWiby } from './wiby';
 import { searchProPublica } from './proPublica';
@@ -15,9 +14,7 @@ import { searchPublicHandles } from './publicHandles';
 import { searchDomainOsint } from './domainOsint';
 import { searchGoogleNews } from './googleNews';
 
-// The sources that aren't CORS-open. The server runs them; when the local relay
-// is connected the browser runs the same list through it (clientSearch.ts loads
-// this file lazily). Must stay isomorphic: no server-only imports.
+// The sources that aren't CORS-open; only the server runs them.
 
 export interface ConnectorTask extends ConnectorTaskBase {
   run: (
@@ -50,23 +47,10 @@ export function buildRelayTasks(options: {
     freeWebConfig,
     skipBrowserDirectHandles,
   } = options;
-  const { coreQ, topicalCoreQ, topicalPrimaryQ, personHandleQ } = q;
+  const { coreQ } = q;
   const targetKind = osintTarget?.kind ?? 'general';
-  const ytQuery = osintTarget?.kind === 'domain' ? osintTarget.rootLabel : coreQ;
-  const gdeltQuery = osintTarget?.kind === 'domain' ? osintTarget.rootLabel : coreQ;
 
   const tasks: ConnectorTask[] = [
-    {
-      sourceId: 'youtube',
-      sourceName: 'YouTube',
-      tier: 'open_web',
-      cacheQuery: ytQuery,
-      cacheLensSensitive: true,
-      cacheExtra: `${targetKind}:${originalPrompt}`,
-      run: async (ctx) => ({
-        records: await searchYouTube(ytQuery, lens, ctx, originalPrompt),
-      }),
-    },
     {
       sourceId: 'google_news',
       sourceName: 'Google News Press',
@@ -80,37 +64,37 @@ export function buildRelayTasks(options: {
       sourceId: 'wiby',
       sourceName: 'Wiby Indie Web',
       tier: 'open_web',
-      cacheQuery: topicalCoreQ,
+      cacheQuery: coreQ,
       run: async (ctx) => ({
-        records: await searchWiby(topicalCoreQ, lens, ctx),
+        records: await searchWiby(coreQ, lens, ctx),
       }),
     },
     {
       sourceId: 'propublica',
       sourceName: 'ProPublica 990s',
       tier: 'primary',
-      cacheQuery: topicalPrimaryQ,
+      cacheQuery: coreQ,
       run: async (ctx) => ({
-        records: await searchProPublica(topicalPrimaryQ, lens, ctx),
+        records: await searchProPublica(coreQ, lens, ctx),
       }),
     },
     {
       sourceId: 'sec_edgar',
       sourceName: 'SEC EDGAR',
       tier: 'primary',
-      cacheQuery: topicalPrimaryQ,
+      cacheQuery: coreQ,
       run: async (ctx) => ({
-        records: await searchSecEdgar(topicalPrimaryQ, lens, ctx),
+        records: await searchSecEdgar(coreQ, lens, ctx),
       }),
     },
     {
       sourceId: 'gdelt',
       sourceName: 'GDELT Global Press',
       tier: 'open_web',
-      cacheQuery: gdeltQuery,
+      cacheQuery: coreQ,
       cacheExtra: `${targetKind}:${originalPrompt}`,
       run: async (ctx) => ({
-        records: await searchGdelt(gdeltQuery, lens, ctx, originalPrompt),
+        records: await searchGdelt(coreQ, lens, ctx, originalPrompt),
       }),
     },
     {
@@ -125,18 +109,18 @@ export function buildRelayTasks(options: {
       sourceId: 'courtlistener',
       sourceName: 'CourtListener',
       tier: 'primary',
-      cacheQuery: topicalPrimaryQ,
+      cacheQuery: coreQ,
       cacheExtra: courtlistenerToken ? 'has_tok' : 'no_tok',
       run: (ctx) =>
-        searchCourtListener(topicalPrimaryQ, lens, courtlistenerToken, ctx),
+        searchCourtListener(coreQ, lens, courtlistenerToken, ctx),
     },
     {
       sourceId: 'littlesis',
       sourceName: 'LittleSis Power Map',
       tier: 'primary',
-      cacheQuery: topicalPrimaryQ,
+      cacheQuery: coreQ,
       run: async (ctx) => ({
-        records: await searchLittleSis(topicalPrimaryQ, lens, ctx),
+        records: await searchLittleSis(coreQ, lens, ctx),
       }),
     },
     {
@@ -161,11 +145,11 @@ export function buildRelayTasks(options: {
       sourceId: 'public_handles',
       sourceName: 'Handle Pivot',
       tier: 'community',
-      cacheQuery: personHandleQ,
+      cacheQuery: coreQ,
       cacheLensSensitive: true,
       cacheExtra: `${targetKind}:${skipBrowserDirectHandles ? 'srv' : 'full'}:${originalPrompt}`,
       run: (ctx) =>
-        searchPublicHandles(personHandleQ, lens, originalPrompt, ctx, {
+        searchPublicHandles(coreQ, lens, originalPrompt, ctx, {
           skipBrowserDirect: skipBrowserDirectHandles,
         }),
     },

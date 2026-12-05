@@ -27,7 +27,7 @@ export function CitationText({
         const target = records[num - 1];
         if (!target) {
           return (
-            <span key={idx} className="font-mono text-xs text-zinc-400">
+            <span key={idx} className="font-mono text-xs text-ink-400">
               {part}
             </span>
           );
@@ -39,7 +39,7 @@ export function CitationText({
             type="button"
             title={`${target.sourceName}: ${target.title}`}
             onClick={() => onSelectCitation(num)}
-            className="mx-0.5 inline-flex items-center rounded border border-amberlink/40 bg-amberlink/15 px-1.5 py-0.5 font-mono text-[11px] font-medium text-amber-200 transition hover:bg-amberlink/30"
+            className="mx-0.5 inline-flex items-center rounded border border-ink-50/40 bg-ink-50/15 px-1.5 py-0.5 font-mono text-[11px] font-medium text-ink-50 transition hover:bg-ink-50/30"
           >
             [{num}]
           </button>

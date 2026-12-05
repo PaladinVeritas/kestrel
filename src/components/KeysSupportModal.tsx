@@ -138,16 +138,16 @@ export function KeysSupportModal({
         aria-modal="true"
         aria-label="Kestrel API Keys and Support"
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[90dvh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-hairline bg-slatecard text-zinc-100 shadow-2xl"
+        className="flex max-h-[90dvh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-ink-line bg-ink-900 text-ink-100 shadow-2xl"
       >
-        <div className="flex shrink-0 items-center justify-between border-b border-hairline px-5 py-3.5">
+        <div className="flex shrink-0 items-center justify-between border-b border-ink-line px-5 py-3.5">
           <div>
-            <h2 className="text-sm font-semibold text-zinc-100">
+            <h2 className="text-sm font-semibold text-ink-100">
               BYOK API Keys &amp; Support
             </h2>
-            <p className="font-mono text-[11px] text-zinc-400">
+            <p className="font-mono text-[11px] text-ink-400">
               Status:{' '}
-              <span className="font-semibold text-tealrecord">
+              <span className="font-semibold text-ink-200">
                 Full Workbench · Browser-Local Keys
               </span>
             </p>
@@ -156,14 +156,14 @@ export function KeysSupportModal({
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="rounded-lg border border-hairline bg-obsidian p-1.5 text-zinc-400 hover:text-zinc-100"
+            className="rounded-lg border border-ink-line bg-ink-950 p-1.5 text-ink-400 hover:text-ink-100"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {/* 2 Tabs: BYOK AI Keys | Support Kestrel */}
-        <div className="grid shrink-0 grid-cols-2 border-b border-hairline bg-obsidian px-4 pt-2 text-xs">
+        <div className="grid shrink-0 grid-cols-2 border-b border-ink-line bg-ink-950 px-4 pt-2 text-xs">
           <button
             type="button"
             onClick={() => {
@@ -173,8 +173,8 @@ export function KeysSupportModal({
             }}
             className={`inline-flex items-center justify-center gap-1.5 border-b-2 py-2 font-medium transition ${
               tab === 'byok'
-                ? 'border-amberlink text-amber-200'
-                : 'border-transparent text-zinc-400 hover:text-zinc-200'
+                ? 'border-ink-50 text-ink-50'
+                : 'border-transparent text-ink-400 hover:text-ink-200'
             }`}
           >
             <KeyRound className="h-3.5 w-3.5" />
@@ -190,8 +190,8 @@ export function KeysSupportModal({
             }}
             className={`inline-flex items-center justify-center gap-1.5 border-b-2 py-2 font-medium transition ${
               tab === 'support'
-                ? 'border-amberlink text-amber-200'
-                : 'border-transparent text-zinc-400 hover:text-zinc-200'
+                ? 'border-ink-50 text-ink-50'
+                : 'border-transparent text-ink-400 hover:text-ink-200'
             }`}
           >
             <Heart className="h-3.5 w-3.5" />
@@ -202,17 +202,17 @@ export function KeysSupportModal({
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5 text-xs">
           {tab === 'byok' && (
             <form onSubmit={handleSaveByok} className="space-y-3">
-              <p className="leading-relaxed text-zinc-300">
+              <p className="leading-relaxed text-ink-300">
                 Plug in your own API key (free BYOK) for{' '}
-                <strong className="text-zinc-100">
+                <strong className="text-ink-100">
                   AI Query Planning, Grounded Briefs &amp; Fact-Checks
                 </strong>
                 . Keys stay strictly inside your browser&apos;s{' '}
-                <code className="font-mono text-amber-200">localStorage</code>.
+                <code className="font-mono text-ink-50">localStorage</code>.
               </p>
 
               <div className="space-y-1.5">
-                <label className="block font-mono text-[10px] uppercase tracking-wider text-zinc-400">
+                <label className="block font-mono text-[10px] uppercase tracking-wider text-ink-400">
                   AI Provider
                 </label>
                 <select
@@ -220,7 +220,7 @@ export function KeysSupportModal({
                   onChange={(e) =>
                     handleProviderChange(e.target.value as AiProviderId)
                   }
-                  className="w-full rounded-lg border border-hairline bg-obsidian px-3 py-2 text-xs text-zinc-100 outline-none focus:border-amberlink"
+                  className="w-full rounded-lg border border-ink-line bg-ink-950 px-3 py-2 text-xs text-ink-100 outline-none focus:border-ink-50"
                 >
                   {AI_PROVIDER_ORDER.map((pid) => (
                     <option key={pid} value={pid}>
@@ -232,7 +232,7 @@ export function KeysSupportModal({
 
               {providerDraft === 'custom' && (
                 <div className="space-y-1.5">
-                  <label className="block font-mono text-[10px] uppercase tracking-wider text-zinc-400">
+                  <label className="block font-mono text-[10px] uppercase tracking-wider text-ink-400">
                     OpenAI-Compatible Base URL
                   </label>
                   <input
@@ -240,13 +240,13 @@ export function KeysSupportModal({
                     value={baseUrlDraft}
                     onChange={(e) => setBaseUrlDraft(e.target.value)}
                     placeholder="https://api.example.com/v1"
-                    className="w-full rounded-lg border border-hairline bg-obsidian px-3 py-2 font-mono text-xs text-zinc-100 outline-none focus:border-amberlink"
+                    className="w-full rounded-lg border border-ink-line bg-ink-950 px-3 py-2 font-mono text-xs text-ink-100 outline-none focus:border-ink-50"
                   />
                 </div>
               )}
 
               <div className="space-y-1.5">
-                <label className="block font-mono text-[10px] uppercase tracking-wider text-zinc-400">
+                <label className="block font-mono text-[10px] uppercase tracking-wider text-ink-400">
                   API Key ({activePreset.shortLabel})
                 </label>
                 <input
@@ -269,12 +269,12 @@ export function KeysSupportModal({
                     }
                   }}
                   placeholder={activePreset.keyPlaceholder}
-                  className="w-full rounded-lg border border-hairline bg-obsidian px-3 py-2 font-mono text-xs text-zinc-100 outline-none focus:border-amberlink"
+                  className="w-full rounded-lg border border-ink-line bg-ink-950 px-3 py-2 font-mono text-xs text-ink-100 outline-none focus:border-ink-50"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label className="block font-mono text-[10px] uppercase tracking-wider text-zinc-400">
+                <label className="block font-mono text-[10px] uppercase tracking-wider text-ink-400">
                   Model ID
                 </label>
                 <input
@@ -282,7 +282,7 @@ export function KeysSupportModal({
                   value={modelDraft}
                   onChange={(e) => setModelDraft(e.target.value)}
                   placeholder={activePreset.defaultModel || 'model-id'}
-                  className="w-full rounded-lg border border-hairline bg-obsidian px-3 py-2 font-mono text-xs text-zinc-100 outline-none focus:border-amberlink"
+                  className="w-full rounded-lg border border-ink-line bg-ink-950 px-3 py-2 font-mono text-xs text-ink-100 outline-none focus:border-ink-50"
                 />
               </div>
 
@@ -292,24 +292,24 @@ export function KeysSupportModal({
                     href={referralSignupUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-[11px] text-tealrecord hover:underline"
+                    className="inline-flex items-center gap-1 text-[11px] text-ink-200 hover:underline"
                   >
                     Get {activePreset.shortLabel} key{' '}
                     <ExternalLink className="h-3 w-3" />
                   </a>
                 ) : (
-                  <span className="text-[11px] text-zinc-500">
+                  <span className="text-[11px] text-ink-500">
                     {activePreset.hint}
                   </span>
                 )}
                 <button
                   type="submit"
-                  className="rounded-lg bg-amberlink px-4 py-2 text-xs font-semibold text-obsidian hover:bg-amber-400"
+                  className="rounded-lg bg-ink-50 px-4 py-2 text-xs font-semibold text-ink-950 hover:bg-ink-200"
                 >
                   Save AI Config
                 </button>
               </div>
-              <p className="border-t border-hairline pt-2.5 text-[11px] text-zinc-500">
+              <p className="border-t border-ink-line pt-2.5 text-[11px] text-ink-500">
                 Web Search (Tavily / Brave / Serper), 3-Pass Deep Social Dork,
                 and CourtListener tokens are also unlocked in Command Rail →
                 Engines.
@@ -319,15 +319,15 @@ export function KeysSupportModal({
 
           {tab === 'support' && (
             <div className="space-y-4">
-              <div className="space-y-2 rounded-xl border border-hairline bg-obsidian p-4">
-                <div className="flex items-center gap-2 text-tealrecord">
+              <div className="space-y-2 rounded-xl border border-ink-line bg-ink-950 p-4">
+                <div className="flex items-center gap-2 text-ink-200">
                   <ShieldCheck className="h-4 w-4 shrink-0" />
-                  <h3 className="font-semibold text-zinc-100">
+                  <h3 className="font-semibold text-ink-100">
                     Independent Research Infrastructure
                   </h3>
                 </div>
-                <p className="leading-relaxed text-zinc-400">
-                  All 26 connectors, all 4 modes, multi-hop branching, exports,
+                <p className="leading-relaxed text-ink-400">
+                  All 25 connectors, all 4 modes, multi-hop branching, exports,
                   and BYOK integrations work without an account or
                   subscription. Voluntary support and partner placements cover
                   hosting and maintenance.
@@ -338,14 +338,14 @@ export function KeysSupportModal({
                     href={supportUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-amberlink px-4 py-2.5 text-xs font-semibold text-obsidian hover:bg-amber-400"
+                    className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-ink-50 px-4 py-2.5 text-xs font-semibold text-ink-950 hover:bg-ink-200"
                   >
                     <Heart className="h-3.5 w-3.5" />
                     {supportLabel}
                     <ExternalLink className="h-3 w-3" />
                   </a>
                 ) : (
-                  <p className="font-mono text-[11px] text-zinc-500">
+                  <p className="font-mono text-[11px] text-ink-500">
                     Tip link opening soon — thank you for using and sharing
                     Kestrel.
                   </p>
@@ -357,17 +357,17 @@ export function KeysSupportModal({
                   href={sanitizeExternalUrl(sponsor.url)}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex items-center justify-between gap-3 rounded-xl border border-hairline bg-obsidian p-3.5 transition hover:border-amberlink/50"
+                  className="flex items-center justify-between gap-3 rounded-xl border border-ink-line bg-ink-950 p-3.5 transition hover:border-ink-50/50"
                 >
                   <div className="min-w-0">
-                    <span className="font-mono text-[10px] uppercase tracking-wider text-amberlink">
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-ink-50">
                       {sponsor.badge || 'Partner'} · {sponsor.name}
                     </span>
-                    <p className="mt-0.5 truncate text-xs text-zinc-300">
+                    <p className="mt-0.5 truncate text-xs text-ink-300">
                       {sponsor.tagline}
                     </p>
                   </div>
-                  <ExternalLink className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+                  <ExternalLink className="h-3.5 w-3.5 shrink-0 text-ink-400" />
                 </a>
               )}
 
@@ -375,12 +375,12 @@ export function KeysSupportModal({
           )}
 
           {errorMsg && (
-            <p className="rounded-lg border border-roselore/40 bg-roselore/10 px-3 py-2 text-[11px] text-rose-200">
+            <p className="rounded-lg border border-danger-dark/40 bg-danger-dark/10 px-3 py-2 text-[11px] text-danger-dark">
               {errorMsg}
             </p>
           )}
           {statusMsg && (
-            <p className="rounded-lg border border-tealrecord/40 bg-tealrecord/10 px-3 py-2 text-[11px] text-teal-200">
+            <p className="rounded-lg border border-ink-200/40 bg-ink-200/10 px-3 py-2 text-[11px] text-ink-200">
               {statusMsg}
             </p>
           )}

@@ -8,24 +8,18 @@ import {
   isAbortError,
 } from '@/lib/connectors/http';
 import { searchBrowserDirectHandles } from '@/lib/connectors/publicHandlesBrowser';
-import { searchWhois } from '@/lib/connectors/whois';
-import { CustomSource, searchCustomSources } from '@/lib/customSources';
 import {
   buildBrowserDirectTasks,
   deriveSweepQueries,
   gateConnectorTask,
-  RELAY_SOURCE_IDS,
 } from '@/lib/connectors/browserDirectTasks';
-import type { FreeWebConfig } from '@/lib/connectors/freeWeb';
 import type { ConnectorTask } from '@/lib/connectors/relayTasks';
 import { buildDeterministicDigest } from '@/lib/digest';
 import { detectOsintTarget } from '@/lib/osintDetect';
 import { buildDeterministicQueryPlan } from '@/lib/queryPlan';
 import { finalizeMergedRecords } from '@/lib/recordMerge';
 import {
-  AppSettings,
   CaseFile,
-  ExecutionOrigin,
   InvestigationResponse,
   SearchLens,
   SearchRecord,
@@ -59,49 +53,9 @@ export const CLIENT_DIRECT_SOURCE_SET = new Set<SourceId>(
   CLIENT_DIRECT_SOURCE_IDS,
 );
 
-/** What a relay sweep needs; null while the relay is off or not running. */
-export interface RelaySweepConfig {
-  courtlistenerToken?: string;
-  freeWebConfig?: FreeWebConfig;
-  /** The relay was started with --socks. */
-  socks?: boolean;
-}
-
-/**
- * Which keyed sources the relay can take over: only with the user's own key,
- * which then goes from the relay straight to the provider instead of to us.
- * The server's SearXNG stays server-side.
- */
-export function relaySweepConfig(settings: AppSettings, socks?: boolean): RelaySweepConfig {
-  const freeWebKey = settings.freeWebApiKey.trim();
-  const courtlistenerToken = settings.courtlistenerToken.trim();
-  const ownFreeWebKey =
-    Boolean(freeWebKey) &&
-    (settings.freeWebProvider === 'tavily' ||
-      settings.freeWebProvider === 'brave' ||
-      settings.freeWebProvider === 'serper');
-  return {
-    courtlistenerToken: courtlistenerToken || undefined,
-    freeWebConfig: ownFreeWebKey
-      ? {
-          provider: settings.freeWebProvider,
-          apiKey: freeWebKey,
-          deepSocialDork: Boolean(settings.deepSocialDork),
-        }
-      : undefined,
-    socks,
-  };
-}
-
 /** Sources the browser sweep runs, so the server can skip them. */
-export function clientHandledSourceIds(relay: RelaySweepConfig | null): SourceId[] {
-  if (!relay) return [...CLIENT_DIRECT_SOURCE_IDS];
-  return [
-    ...CLIENT_DIRECT_SOURCE_IDS,
-    // Without the user's own token the server may still have one in its env.
-    ...RELAY_SOURCE_IDS.filter((id) => id !== 'courtlistener' || Boolean(relay.courtlistenerToken)),
-    ...(relay.freeWebConfig ? (['free_web'] as const) : []),
-  ];
+export function clientHandledSourceIds(): SourceId[] {
+  return [...CLIENT_DIRECT_SOURCE_IDS];
 }
 
 const BROWSER_CACHE_TTL_MS = 20 * 60_000;
@@ -172,9 +126,6 @@ export async function runClientDirectConnectors(options: {
   speedMode?: SweepSpeedMode;
   signal?: AbortSignal;
   bypassCache?: boolean;
-  /** Set while the local relay is connected: the browser also runs the non-CORS sources. */
-  relay?: RelaySweepConfig | null;
-  customSources?: CustomSource[];
 }): Promise<ClientDirectResult> {
   const start = Date.now();
   const {
@@ -184,33 +135,22 @@ export async function runClientDirectConnectors(options: {
     speedMode = 'fast',
     signal: callerSignal,
     bypassCache = false,
-    relay = null,
-    customSources = [],
   } = options;
 
   const isThorough = speedMode === 'thorough';
-  // With the relay, this sweep also runs the server's sources, so it uses the
-  // server's budgets (connectors/index.ts) instead of the tighter browser ones.
-  const budgetMs = relay ? (isThorough ? 9800 : 5500) : isThorough ? 9000 : 5400;
-  const earlyExitMs = relay ? (isThorough ? 7000 : 3800) : isThorough ? 5500 : 2800;
+  const budgetMs = isThorough ? 9000 : 5400;
+  const earlyExitMs = isThorough ? 5500 : 2800;
   const speedLabel = isThorough ? 'Thorough' : 'Fast';
   const timedOutMsg = `Timed out (${speedLabel} ${(budgetMs / 1000).toFixed(1)}s budget)`;
   const deferredMsg = `Deferred (${speedLabel} ${(earlyExitMs / 1000).toFixed(1)}s early-exit)`;
 
   const queryPlan = buildDeterministicQueryPlan(prompt, lens);
   const osintTarget = detectOsintTarget(queryPlan.originalPrompt, { lens });
-  const q = deriveSweepQueries(queryPlan, lens, osintTarget);
+  const q = deriveSweepQueries(queryPlan);
 
-  // What the server was told to skip. Without the relay, Handle Pivot runs on
-  // both sides and is merged, so it isn't in this set.
-  const handledSourceIds = new Set(clientHandledSourceIds(relay));
-  // With the relay, everything but the CORS-open sources goes through it.
-  const originOf = (sid: SourceId): ExecutionOrigin =>
-    relay && !CLIENT_DIRECT_SOURCE_SET.has(sid) ? 'relay' : 'browser';
-  const needsRelay = async () => ({
-    records: [],
-    skippedReason: 'Needs the local relay (Sources → Local relay)',
-  });
+  // What the server was told to skip. Handle Pivot runs on both sides and is
+  // merged, so it isn't in this set.
+  const handledSourceIds = new Set(clientHandledSourceIds());
   const tasks: ConnectorTask[] = buildBrowserDirectTasks(
     q,
     lens,
@@ -222,60 +162,18 @@ export async function runClientDirectConnectors(options: {
       run: async (ctx) => ({ records: await task.run(ctx) }),
     }),
   );
-  if (relay) {
-    // Loaded only for relay users, so the main bundle doesn't carry these connectors.
-    const { buildRelayTasks } = await import('@/lib/connectors/relayTasks');
-    const relayTasks = buildRelayTasks({
-      q,
-      lens,
-      originalPrompt: queryPlan.originalPrompt,
-      osintTarget,
-      courtlistenerToken: relay.courtlistenerToken,
-      freeWebConfig: relay.freeWebConfig,
-      skipBrowserDirectHandles: false,
-    }).filter((task) => handledSourceIds.has(task.sourceId));
-    tasks.push(...relayTasks);
-  } else if (osintTarget?.kind === 'handle' || lens === 'osint') {
+  if (osintTarget?.kind === 'handle' || lens === 'osint') {
     // Browser-safe subset of Handle Pivot; the server runs the rest.
     tasks.push({
       sourceId: 'public_handles',
       sourceName: 'Handle Pivot',
       tier: 'community',
-      cacheQuery: q.personHandleQ,
+      cacheQuery: q.coreQ,
       cacheLensSensitive: true,
       cacheExtra: `${osintTarget?.kind ?? 'general'}:${prompt}`,
       run: async (ctx) => ({
-        records: await searchBrowserDirectHandles(q.personHandleQ, lens, prompt, ctx),
+        records: await searchBrowserDirectHandles(q.coreQ, lens, prompt, ctx),
       }),
-    });
-  }
-
-  if (osintTarget?.kind === 'domain') {
-    // Port-43 WHOIS needs raw TCP, so only the relay can run it.
-    const domain = osintTarget.value;
-    tasks.push({
-      sourceId: 'whois',
-      sourceName: 'WHOIS (local relay)',
-      tier: 'primary',
-      cacheQuery: domain,
-      run: relay ? (ctx) => searchWhois(domain, lens, ctx) : needsRelay,
-    });
-  }
-
-  const customDefs = customSources.filter((d) => d.enabled);
-  if (customDefs.length > 0) {
-    tasks.push({
-      sourceId: 'custom',
-      sourceName: 'Custom sources',
-      tier: 'archive',
-      cacheQuery: q.topicalCoreQ,
-      cacheLensSensitive: true,
-      // Editing a definition must not serve the old definition's cached results.
-      cacheExtra: customDefs.map((d) => `${d.id}:${d.urlTemplate}:${d.modes.join(',')}`).join('|'),
-      run: relay
-        ? (ctx) =>
-            searchCustomSources(customDefs, q.topicalCoreQ, lens, ctx, Boolean(relay.socks))
-        : needsRelay,
     });
   }
 
@@ -294,7 +192,7 @@ export async function runClientDirectConnectors(options: {
       enabledSources,
       osintTarget,
       isThorough,
-      origin: originOf(task.sourceId),
+      origin: 'browser',
     });
     if (skip) {
       sourceStatuses.push(skip);
@@ -320,9 +218,8 @@ export async function runClientDirectConnectors(options: {
           status: mapped.length > 0 ? 'ok' : 'empty',
           count: mapped.length,
           durationMs: 0,
-          message:
-            originOf(task.sourceId) === 'relay' ? 'Relay cached' : 'Browser cached',
-          executionOrigin: originOf(task.sourceId),
+          message: 'Browser cached',
+          executionOrigin: 'browser',
           cached: true,
         });
         continue;
@@ -429,13 +326,9 @@ export async function runClientDirectConnectors(options: {
                   message:
                     skippedReason ??
                     note ??
-                    (recs.length === 0
-                      ? undefined
-                      : originOf(task.sourceId) === 'relay'
-                        ? 'Via local relay'
-                        : 'Browser direct'),
+                    (recs.length === 0 ? undefined : 'Browser direct'),
                   note,
-                  executionOrigin: originOf(task.sourceId),
+                  executionOrigin: 'browser',
                 });
               }
             })
@@ -460,12 +353,12 @@ export async function runClientDirectConnectors(options: {
                   count: 0,
                   durationMs: dur,
                   message: msg,
-                  executionOrigin: originOf(task.sourceId),
+                  executionOrigin: 'browser',
                   ...(aborted ? { timedOut: true } : {}),
                 });
                 if (!aborted) {
                   warnings.push(
-                    `${task.sourceName} (${originOf(task.sourceId)}): ${msg}`,
+                    `${task.sourceName} (browser): ${msg}`,
                   );
                 }
               }
@@ -491,7 +384,7 @@ export async function runClientDirectConnectors(options: {
             count: 0,
             durationMs: elapsedMs,
             message: timedOutAtHardLimit ? timedOutMsg : deferredMsg,
-            executionOrigin: originOf(task.sourceId),
+            executionOrigin: 'browser',
             // Deferred sources were cut by the early exit, not proven slow.
             ...(timedOutAtHardLimit ? { timedOut: true } : {}),
           });

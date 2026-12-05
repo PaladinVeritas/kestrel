@@ -100,10 +100,10 @@ export async function searchCrossRef(
           320,
         ),
         authors,
-        tags: [
-          ...(item.type ? [item.type] : []),
-          ...(container ? [truncateText(container, 40)] : []),
-        ],
+        // Work type ("book-chapter", "dataset") stays out of tags: the bridge
+        // finder treats tags as names and would link records by format.
+        tags: container ? [truncateText(container, 40)] : [],
+        ...(item.type ? { metadata: { workType: item.type } } : {}),
         rawEntities: [
           ...authors,
           ...(item.publisher ? [item.publisher] : []),

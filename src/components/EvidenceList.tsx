@@ -8,7 +8,6 @@ import {
   Compass,
   Copy,
   Filter,
-  PlayCircle,
   Search,
   X,
 } from 'lucide-react';
@@ -24,6 +23,15 @@ import { sanitizeExternalUrl } from '@/lib/security';
 import { extractYear, TimelineBucket } from './TimelineStrip';
 import { WaybackCheckButton } from './WaybackCheckButton';
 import { copyCitation } from '@/lib/citation';
+
+// Reasons set by the precision gate (relevance.ts) for whole-name/phrase/handle matches.
+const EXACT_MATCH_REASONS = new Set([
+  'proximity',
+  'person:full-name',
+  'handle:exact',
+  'osint:verified-target',
+  'operator:exact-phrase',
+]);
 
 interface EvidenceListProps {
   records: SearchRecord[];
@@ -131,7 +139,7 @@ export function EvidenceList({
   return (
     <div className="space-y-4">
       {/* Filter Toolbar */}
-      <div className="rounded-xl border border-hairline bg-slatecard p-3.5 space-y-3">
+      <div className="rounded-xl border border-ink-line bg-ink-900 p-3.5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
             {TIER_FILTERS.map((tf) => {
@@ -143,8 +151,8 @@ export function EvidenceList({
                   onClick={() => onChangeTierFilter(tf.id)}
                   className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
                     active
-                      ? 'border-amberlink/60 bg-amberlink/15 text-amber-200'
-                      : 'border-hairline bg-obsidian text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                      ? 'border-ink-50/60 bg-ink-50/15 text-ink-50'
+                      : 'border-ink-line bg-ink-950 text-ink-400 hover:border-ink-600 hover:text-ink-200'
                   }`}
                 >
                   {tf.label}
@@ -154,19 +162,19 @@ export function EvidenceList({
           </div>
 
           <div className="relative w-full sm:w-64">
-            <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-zinc-500" />
+            <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-ink-500" />
             <input
               type="text"
               value={localQuery}
               onChange={(e) => setLocalQuery(e.target.value)}
               placeholder="Filter inside results..."
-              className="w-full rounded-lg border border-hairline bg-obsidian py-1.5 pl-8 pr-7 text-xs text-zinc-200 placeholder:text-zinc-500 focus:border-amberlink/60 focus:outline-none"
+              className="w-full rounded-lg border border-ink-line bg-ink-950 py-1.5 pl-8 pr-7 text-xs text-ink-200 placeholder:text-ink-500 focus:border-ink-50/60 focus:outline-none"
             />
             {localQuery && (
               <button
                 type="button"
                 onClick={() => setLocalQuery('')}
-                className="absolute right-2 top-1.5 text-zinc-500 hover:text-zinc-300"
+                className="absolute right-2 top-1.5 text-ink-500 hover:text-ink-300"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -175,15 +183,15 @@ export function EvidenceList({
         </div>
 
         {(sourceFilter !== 'all' || entityFilter || yearFilter) && (
-          <div className="flex flex-wrap items-center gap-2 border-t border-hairline pt-2.5 text-xs">
-            <span className="inline-flex items-center gap-1 text-zinc-500">
+          <div className="flex flex-wrap items-center gap-2 border-t border-ink-line pt-2.5 text-xs">
+            <span className="inline-flex items-center gap-1 text-ink-500">
               <Filter className="h-3 w-3" /> Active filters:
             </span>
             {sourceFilter !== 'all' && (
               <button
                 type="button"
                 onClick={() => onChangeSourceFilter('all')}
-                className="inline-flex items-center gap-1 rounded-md border border-tealrecord/40 bg-tealrecord/10 px-2 py-0.5 text-tealrecord hover:bg-tealrecord/20"
+                className="inline-flex items-center gap-1 rounded-md border border-ink-200/40 bg-ink-200/10 px-2 py-0.5 text-ink-200 hover:bg-ink-200/20"
               >
                 Source: {sourceFilter}
                 <X className="h-3 w-3" />
@@ -193,7 +201,7 @@ export function EvidenceList({
               <button
                 type="button"
                 onClick={onClearEntityFilter}
-                className="inline-flex items-center gap-1 rounded-md border border-amberlink/40 bg-amberlink/10 px-2 py-0.5 text-amber-200 hover:bg-amberlink/20"
+                className="inline-flex items-center gap-1 rounded-md border border-ink-50/40 bg-ink-50/10 px-2 py-0.5 text-ink-50 hover:bg-ink-50/20"
               >
                 Bridge: {entityFilter.name}
                 <X className="h-3 w-3" />
@@ -203,7 +211,7 @@ export function EvidenceList({
               <button
                 type="button"
                 onClick={onClearYearFilter}
-                className="inline-flex items-center gap-1 rounded-md border border-violetarchive/40 bg-violetarchive/10 px-2 py-0.5 text-violet-200 hover:bg-violetarchive/20"
+                className="inline-flex items-center gap-1 rounded-md border border-ink-300/40 bg-ink-300/10 px-2 py-0.5 text-ink-200 hover:bg-ink-300/20"
               >
                 Era: {yearFilter.label}
                 <X className="h-3 w-3" />
@@ -215,8 +223,8 @@ export function EvidenceList({
 
       {/* Results Feed */}
       {filtered.length === 0 ? (
-        <div className="rounded-xl border border-hairline bg-slatecard p-8 text-center">
-          <p className="text-sm font-medium text-zinc-300">
+        <div className="rounded-xl border border-ink-line bg-ink-900 p-8 text-center">
+          <p className="text-sm font-medium text-ink-300">
             No retrieved records match the current filters.
           </p>
           <button
@@ -228,7 +236,7 @@ export function EvidenceList({
               onClearYearFilter();
               setLocalQuery('');
             }}
-            className="mt-3 rounded-lg border border-hairline bg-obsidian px-3 py-1.5 text-xs text-amberlink hover:border-amberlink/60"
+            className="mt-3 rounded-lg border border-ink-line bg-ink-950 px-3 py-1.5 text-xs text-ink-50 hover:border-ink-50/60"
           >
             Reset Evidence Filters
           </button>
@@ -245,15 +253,15 @@ export function EvidenceList({
               <article
                 key={rec.id}
                 id={`record-${globalIndex}`}
-                className={`rounded-xl border bg-slatecard p-4 transition ${
+                className={`rounded-xl border bg-ink-900 p-4 transition ${
                   isHighlighted
-                    ? 'border-amberlink ring-1 ring-amberlink/40'
-                    : 'border-hairline hover:border-zinc-700'
+                    ? 'border-ink-50 ring-1 ring-ink-50/40'
+                    : 'border-ink-line hover:border-ink-700'
                 }`}
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className="rounded border border-amberlink/40 bg-amberlink/10 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-amber-200">
+                    <span className="rounded border border-ink-50/40 bg-ink-50/10 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-ink-50">
                       [{globalIndex}]
                     </span>
                     <span
@@ -264,17 +272,16 @@ export function EvidenceList({
                       />
                       {tierMeta.label}
                     </span>
-                    <span className="font-medium text-zinc-300">
+                    <span className="font-medium text-ink-300">
                       {rec.sourceName}
                     </span>
-                    {typeof rec.relevanceScore === 'number' &&
-                      rec.relevanceScore >= 60 && (
-                        <span className="rounded border border-tealrecord/35 bg-tealrecord/10 px-1.5 py-0.5 font-mono text-[10px] text-tealrecord">
-                          Exact · {rec.relevanceScore}%
-                        </span>
-                      )}
+                    {rec.matchReasons?.some((r) => EXACT_MATCH_REASONS.has(r)) && (
+                      <span className="rounded border border-ink-200/35 bg-ink-200/10 px-1.5 py-0.5 font-mono text-[10px] text-ink-200">
+                        Exact
+                      </span>
+                    )}
                     {rec.date && (
-                      <span className="font-mono text-[11px] text-zinc-500">
+                      <span className="font-mono text-[11px] text-ink-500">
                         · {rec.date}
                       </span>
                     )}
@@ -285,12 +292,12 @@ export function EvidenceList({
                       type="button"
                       onClick={() => void handleCopyCitation(rec)}
                       title="Copy formatted citation"
-                      className="inline-flex items-center gap-1 rounded-md border border-hairline bg-obsidian px-2 py-1 text-xs text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-200"
+                      className="inline-flex items-center gap-1 rounded-md border border-ink-line bg-ink-950 px-2 py-1 text-xs text-ink-400 transition hover:border-ink-600 hover:text-ink-200"
                     >
                       {copiedId === rec.id ? (
                         <>
-                          <Check className="h-3.5 w-3.5 text-tealrecord" />
-                          <span className="text-tealrecord">Copied</span>
+                          <Check className="h-3.5 w-3.5 text-ink-200" />
+                          <span className="text-ink-200">Copied</span>
                         </>
                       ) : (
                         <>
@@ -305,8 +312,8 @@ export function EvidenceList({
                       onClick={() => onTogglePinRecord(rec)}
                       className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs transition ${
                         isPinned
-                          ? 'border-amberlink/60 bg-amberlink/20 text-amber-200'
-                          : 'border-hairline bg-obsidian text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                          ? 'border-ink-50/60 bg-ink-50/20 text-ink-50'
+                          : 'border-ink-line bg-ink-950 text-ink-400 hover:border-ink-600 hover:text-ink-200'
                       }`}
                     >
                       <Bookmark className="h-3.5 w-3.5" />
@@ -319,22 +326,19 @@ export function EvidenceList({
                   href={sanitizeExternalUrl(rec.url) || '#'}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="group mt-2 inline-flex items-start gap-1.5 text-base font-semibold text-zinc-100 hover:text-amber-200"
+                  className="group mt-2 inline-flex items-start gap-1.5 text-base font-semibold text-ink-100 hover:text-ink-50"
                 >
-                  {rec.sourceId === 'youtube' && (
-                    <PlayCircle className="mt-1 h-4 w-4 shrink-0 text-amberlink" />
-                  )}
                   <span>{rec.title}</span>
-                  <ArrowUpRight className="mt-1 h-4 w-4 shrink-0 text-zinc-500 group-hover:text-amberlink" />
+                  <ArrowUpRight className="mt-1 h-4 w-4 shrink-0 text-ink-500 group-hover:text-ink-50" />
                 </a>
 
                 {rec.authors.length > 0 && (
-                  <p className="mt-1 text-xs text-zinc-400">
+                  <p className="mt-1 text-xs text-ink-400">
                     By {rec.authors.join(', ')}
                   </p>
                 )}
 
-                <p className="mt-2 text-sm leading-relaxed text-zinc-300">
+                <p className="mt-2 text-sm leading-relaxed text-ink-300">
                   {rec.snippet}
                 </p>
 
@@ -344,13 +348,13 @@ export function EvidenceList({
                     {matchedEntities.slice(0, 5).map((ent) => (
                       <div
                         key={ent.id}
-                        className="inline-flex items-center overflow-hidden rounded-md border border-amberlink/35 bg-amberlink/10 text-[11px]"
+                        className="inline-flex items-center overflow-hidden rounded-md border border-ink-50/35 bg-ink-50/10 text-[11px]"
                       >
                         <button
                           type="button"
                           onClick={() => onSelectEntityFilter(ent)}
                           title="Filter evidence by this Bridge Entity"
-                          className="px-2 py-0.5 font-medium text-amber-200 hover:bg-amberlink/20"
+                          className="px-2 py-0.5 font-medium text-ink-50 hover:bg-ink-50/20"
                         >
                           {ent.name}
                         </button>
@@ -358,7 +362,7 @@ export function EvidenceList({
                           type="button"
                           onClick={() => onPivotSearch(ent.name)}
                           title={`Follow rabbit hole: ${ent.name}`}
-                          className="border-l border-amberlink/25 px-1.5 py-0.5 text-amberlink hover:bg-amberlink/25"
+                          className="border-l border-ink-50/25 px-1.5 py-0.5 text-ink-50 hover:bg-ink-50/25"
                         >
                           <Compass className="h-3 w-3" />
                         </button>
@@ -367,7 +371,7 @@ export function EvidenceList({
                     {rec.tags.slice(0, 4).map((tag, i) => (
                       <span
                         key={`${tag}-${i}`}
-                        className="rounded-md border border-hairline bg-obsidian px-2 py-0.5 text-[11px] text-zinc-400"
+                        className="rounded-md border border-ink-line bg-ink-950 px-2 py-0.5 text-[11px] text-ink-400"
                       >
                         {tag}
                       </span>
@@ -375,7 +379,7 @@ export function EvidenceList({
                   </div>
                 )}
 
-                <div className="mt-3 border-t border-hairline/60 pt-2.5">
+                <div className="mt-3 border-t border-ink-line/60 pt-2.5">
                   <WaybackCheckButton url={rec.url} compact />
                 </div>
               </article>

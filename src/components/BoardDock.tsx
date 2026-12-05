@@ -1,40 +1,25 @@
 'use client';
 
 import type { Dispatch, RefObject, SetStateAction } from 'react';
-import { BookOpen, ChevronLeft, ChevronRight, Clock, Focus, GitBranch, LayoutGrid, Link2, Map as MapIcon, Maximize2, Minus, Moon, MoreHorizontal, Pause, Play, Plus, RotateCcw, Search, SlidersHorizontal, Sparkles, StickyNote, Sun, Trash2, X, Zap } from 'lucide-react';
-import { AppSettings, BoardDensityMode, BoardLayoutMode, BoardNode, BoardSurfaceTheme, SourceTier, SweepSpeedMode, TrailStep } from '@/types/search';
-import Link from 'next/link';
+import { ChevronLeft, ChevronRight, Clock, Focus, GitBranch, LayoutGrid, Map as MapIcon, Maximize2, Minus, MoreHorizontal, Pause, Play, Plus, SlidersHorizontal, Trash2, X } from 'lucide-react';
+import { BoardDensityMode, BoardLayoutMode, BoardNode, TrailStep } from '@/types/search';
 import type { ViewportState } from '@/lib/board/viewport';
-import type { ModalTab } from './KeysSupportModal';
-import type { RailCategory } from './ControlRail';
 
-export type DockMenu = 'hops' | 'layout' | 'more' | null;
+export type DockMenu = 'hops' | 'view' | 'more' | null;
 
 export interface BoardDockProps {
   dockRef: RefObject<HTMLDivElement | null>;
   dockMenu: DockMenu;
-  isPaper: boolean;
   trail: TrailStep[];
   setDockMenu: Dispatch<SetStateAction<DockMenu>>;
   setTourActive: Dispatch<SetStateAction<boolean>>;
   tourActive: boolean;
   activeStep: TrailStep | null;
   goToHop: (idx: number) => void;
-  handlePruneBranch: (stepId: string) => void;
   layoutMode: BoardLayoutMode;
   handleChangeLayoutMode: (m: BoardLayoutMode) => void;
-  setSurfaceTheme: Dispatch<SetStateAction<BoardSurfaceTheme>>;
-  surfaceTheme: BoardSurfaceTheme;
-  setTierFilter: Dispatch<SetStateAction<SourceTier | "all">>;
-  tierFilter: SourceTier | "all";
-  handleResetCardPositions: () => void;
   setMinimapOverride: Dispatch<SetStateAction<boolean | null>>;
   showMinimap: boolean;
-  settings: AppSettings;
-  saveSettings: (next: AppSettings) => void;
-  openKeysOrSupport: (tab?: ModalTab) => void;
-  openRail: (category: RailCategory, pin?: boolean) => void;
-  aiReady: boolean;
   handleReturnHome: () => void;
   activeStepIndex: number;
   isolatedBranchId: string | null;
@@ -43,17 +28,6 @@ export interface BoardDockProps {
   handleChangeDensity: (nextDensity: BoardDensityMode) => void;
   expandedSources: Set<string>;
   boardDensity: BoardDensityMode;
-  spotlightOpen: boolean;
-  spotlightInputRef: RefObject<HTMLInputElement | null>;
-  spotlightQuery: string;
-  setSpotlightQuery: Dispatch<SetStateAction<string>>;
-  hasSpotlight: boolean;
-  spotlightMatchIds: Set<string>;
-  setSpotlightOpen: Dispatch<SetStateAction<boolean>>;
-  addAnalystNoteAt: (bx?: number | undefined, by?: number | undefined) => void;
-  setLinkMode: Dispatch<SetStateAction<boolean>>;
-  setLinkSourceId: Dispatch<SetStateAction<string | null>>;
-  linkMode: boolean;
   viewportRef: RefObject<ViewportState>;
   zoomBy: (delta: number, durationMs: number) => void;
   fitBounds: (b: { minX: number; minY: number; maxX: number; maxY: number; }, animate?: boolean) => void;
@@ -64,28 +38,16 @@ export interface BoardDockProps {
 export function BoardDock({
   dockRef,
   dockMenu,
-  isPaper,
   trail,
   setDockMenu,
   setTourActive,
   tourActive,
   activeStep,
   goToHop,
-  handlePruneBranch,
   layoutMode,
   handleChangeLayoutMode,
-  setSurfaceTheme,
-  surfaceTheme,
-  setTierFilter,
-  tierFilter,
-  handleResetCardPositions,
   setMinimapOverride,
   showMinimap,
-  settings,
-  saveSettings,
-  openKeysOrSupport,
-  openRail,
-  aiReady,
   handleReturnHome,
   activeStepIndex,
   isolatedBranchId,
@@ -94,17 +56,6 @@ export function BoardDock({
   handleChangeDensity,
   expandedSources,
   boardDensity,
-  spotlightOpen,
-  spotlightInputRef,
-  spotlightQuery,
-  setSpotlightQuery,
-  hasSpotlight,
-  spotlightMatchIds,
-  setSpotlightOpen,
-  addAnalystNoteAt,
-  setLinkMode,
-  setLinkSourceId,
-  linkMode,
   viewportRef,
   zoomBy,
   fitBounds,
@@ -122,106 +73,57 @@ export function BoardDock({
           {dockMenu === 'hops' && (
             <div
               data-scrollable="true"
-              className={`pointer-events-auto w-[320px] max-h-72 overflow-y-auto rounded-2xl border p-2 shadow-2xl ${
-                isPaper
-                  ? 'border-stone-300 bg-white text-zinc-900'
-                  : 'border-hairline bg-slatecard text-zinc-100'
-              }`}
+              className={`pointer-events-auto w-[320px] max-h-72 overflow-y-auto rounded-2xl border p-2 shadow-2xl border-ink-line bg-ink-900 text-ink-100`}
             >
-              <div className="mb-1.5 flex items-center justify-between px-2 py-1">
-                <span className="font-mono text-[10px] uppercase tracking-wider text-zinc-400">
-                  Investigation Hops ({trail.length})
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDockMenu(null);
-                    setTourActive((t) => !t);
-                  }}
-                  className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-medium ${
-                    tourActive
-                      ? 'border-tealrecord/60 bg-tealrecord/15 text-tealrecord'
-                      : isPaper
-                        ? 'border-stone-300 bg-stone-100 text-zinc-800'
-                        : 'border-hairline bg-obsidian text-zinc-200 hover:border-amberlink/50'
-                  }`}
-                >
-                  {tourActive ? (
-                    <>
-                      <Pause className="h-3 w-3" /> Stop Tour
-                    </>
-                  ) : (
-                    <>
-                      <Play className="h-3 w-3 text-amberlink" /> Tour
-                    </>
-                  )}
-                </button>
-              </div>
+              <p className="mb-1.5 px-2 py-1 font-mono text-[10px] uppercase tracking-wider text-ink-400">
+                Jump to hop ({trail.length})
+              </p>
               <div className="space-y-1">
                 {trail.map((step, idx) => {
                   const active = activeStep?.id === step.id;
                   return (
-                    <div
+                    <button
                       key={step.id}
-                      className={`flex items-center justify-between gap-1 rounded-xl border px-2 py-1.5 text-xs ${
+                      type="button"
+                      onClick={() => {
+                        setTourActive(false);
+                        setDockMenu(null);
+                        goToHop(idx);
+                      }}
+                      className={`block w-full truncate rounded-xl border px-2 py-1.5 text-left text-xs ${
                         active
-                          ? isPaper
-                            ? 'border-amberlink bg-amber-50 text-amber-900 font-semibold'
-                            : 'border-amberlink/60 bg-obsidian text-amber-200 font-semibold'
-                          : isPaper
-                            ? 'border-stone-200 bg-stone-50 text-zinc-700 hover:border-stone-300'
-                            : 'border-hairline/70 bg-obsidian/60 text-zinc-300 hover:border-zinc-600'
+                          ? 'border-ink-50/60 bg-ink-950 text-ink-50 font-semibold'
+                          : 'border-ink-line/70 bg-ink-950/60 text-ink-300 hover:border-ink-600'
                       }`}
                     >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setTourActive(false);
-                          setDockMenu(null);
-                          goToHop(idx);
-                        }}
-                        className="min-w-0 flex-1 text-left truncate"
-                      >
-                        <span className="mr-1.5 font-mono text-[10px] opacity-60">
-                          #{idx + 1}
-                        </span>
-                        {step.label}
-                      </button>
-                      {trail.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => handlePruneBranch(step.id)}
-                          title="Prune this branch"
-                          className="rounded p-0.5 opacity-60 hover:opacity-100 hover:text-roselore"
-                        >
-                          <X className="h-3 w-3" />
-                        </button>
-                      )}
-                    </div>
+                      <span className="mr-1.5 font-mono text-[10px] opacity-60">
+                        #{idx + 1}
+                      </span>
+                      {step.label}
+                    </button>
                   );
                 })}
               </div>
+              <p className="mt-1.5 px-2 text-[10px] text-ink-500">
+                Remove hops from Trail &amp; History in the left rail.
+              </p>
             </div>
           )}
 
-          {dockMenu === 'layout' && (
+          {dockMenu === 'view' && (
             <div
               data-scrollable="true"
-              className={`pointer-events-auto w-[300px] space-y-3 rounded-2xl border p-3.5 shadow-2xl ${
-                isPaper
-                  ? 'border-stone-300 bg-white text-zinc-900'
-                  : 'border-hairline bg-slatecard text-zinc-100'
-              }`}
+              className={`pointer-events-auto w-[300px] space-y-3 rounded-2xl border p-3.5 shadow-2xl border-ink-line bg-ink-900 text-ink-100`}
             >
               <div>
-                <p className="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-zinc-400">
+                <p className="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-ink-400">
                   Board Layout
                 </p>
                 <div className="grid grid-cols-3 gap-1.5">
                   {(
                     [
-                      { id: 'flow', label: 'Flow', icon: GitBranch },
-                      { id: 'zones', label: 'Zones', icon: LayoutGrid },
+                      { id: 'flow', label: 'Threads', icon: GitBranch },
+                      { id: 'matrix', label: 'Matrix', icon: LayoutGrid },
                       { id: 'timeline', label: 'Timeline', icon: Clock },
                     ] as const
                   ).map((m) => {
@@ -237,12 +139,8 @@ export function BoardDock({
                         }}
                         className={`inline-flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-xs transition ${
                           active
-                            ? isPaper
-                              ? 'border-amberlink bg-amber-50 text-amber-900 font-semibold'
-                              : 'border-amberlink bg-obsidian text-amber-200 font-semibold'
-                            : isPaper
-                              ? 'border-stone-300 bg-stone-50 text-zinc-700'
-                              : 'border-hairline bg-obsidian text-zinc-400 hover:text-zinc-200'
+                            ? 'border-ink-50 bg-ink-950 text-ink-50 font-semibold'
+                            : 'border-ink-line bg-ink-950 text-ink-400 hover:text-ink-200'
                         }`}
                       >
                         <Icon className="h-3.5 w-3.5" />
@@ -253,89 +151,42 @@ export function BoardDock({
                 </div>
               </div>
 
-              <div className="border-t border-hairline/60 pt-3">
-                <p className="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-zinc-400">
-                  Surface Theme
+              <div className="border-t border-ink-line/60 pt-3">
+                <p className="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-ink-400">
+                  Leads per hop
                 </p>
                 <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
-                    onClick={() => setSurfaceTheme('dark')}
-                    className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs transition ${
-                      surfaceTheme === 'dark'
-                        ? 'border-amberlink bg-amberlink/15 text-amber-200 font-semibold'
-                        : isPaper
-                          ? 'border-stone-300 bg-stone-50 text-zinc-700'
-                          : 'border-hairline bg-obsidian text-zinc-400 hover:text-zinc-200'
+                    onClick={() => handleChangeDensity('compact')}
+                    title={
+                      expandedSources.size > 0
+                        ? 'Also folds every source you expanded back to 8'
+                        : 'Show the top 8 leads per hop'
+                    }
+                    className={`rounded-lg border px-2 py-1.5 text-xs transition ${
+                      boardDensity === 'compact' && expandedSources.size === 0
+                        ? 'border-ink-50 bg-ink-950 text-ink-50 font-semibold'
+                        : 'border-ink-line bg-ink-950 text-ink-400 hover:text-ink-200'
                     }`}
                   >
-                    <Moon className="h-3.5 w-3.5" /> Dark Slate
+                    {boardDensity === 'compact' && expandedSources.size > 0
+                      ? 'Back to 8 leads'
+                      : '8 leads'}
                   </button>
                   <button
                     type="button"
-                    onClick={() => setSurfaceTheme('paper')}
-                    className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs transition ${
-                      surfaceTheme === 'paper'
-                        ? 'border-tealrecord bg-teal-50 text-teal-900 font-semibold'
-                        : 'border-hairline bg-obsidian text-zinc-400 hover:text-zinc-200'
+                    onClick={() => handleChangeDensity('expanded')}
+                    title="Show up to 16 leads per hop"
+                    className={`rounded-lg border px-2 py-1.5 text-xs transition ${
+                      boardDensity === 'expanded'
+                        ? 'border-ink-50 bg-ink-950 text-ink-50 font-semibold'
+                        : 'border-ink-line bg-ink-950 text-ink-400 hover:text-ink-200'
                     }`}
                   >
-                    <Sun className="h-3.5 w-3.5" /> Clean Paper
+                    16 leads
                   </button>
                 </div>
-              </div>
-
-              <div className="border-t border-hairline/60 pt-3">
-                <p className="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-zinc-400">
-                  Isolate Provenance Tier
-                </p>
-                <div className="flex flex-wrap gap-1">
-                  {(
-                    [
-                      { id: 'all', label: 'All Tiers' },
-                      { id: 'primary', label: 'Primary' },
-                      { id: 'community', label: 'Community' },
-                      { id: 'archive', label: 'Archive' },
-                      { id: 'scholarship', label: 'Scholarly' },
-                      { id: 'open_web', label: 'Video / Web' },
-                    ] as const
-                  ).map((t) => (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => setTierFilter(t.id)}
-                      className={`rounded-md border px-2 py-1 text-[11px] transition ${
-                        tierFilter === t.id
-                          ? isPaper
-                            ? 'border-amberlink bg-amber-100 text-amber-900 font-medium'
-                            : 'border-amberlink/60 bg-amberlink/20 font-medium text-amber-200'
-                          : isPaper
-                            ? 'border-stone-300 bg-stone-50 text-zinc-600'
-                            : 'border-hairline bg-obsidian text-zinc-400 hover:text-zinc-200'
-                      }`}
-                    >
-                      {t.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="border-t border-hairline/60 pt-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    handleResetCardPositions();
-                    setDockMenu(null);
-                  }}
-                  className={`flex w-full items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs ${
-                    isPaper
-                      ? 'border-stone-300 bg-stone-100 text-zinc-800 hover:border-amberlink'
-                      : 'border-hairline bg-obsidian text-zinc-200 hover:border-amberlink/50'
-                  }`}
-                >
-                  <RotateCcw className="h-3.5 w-3.5 text-amberlink" />
-                  Reset Card Positions
-                </button>
               </div>
             </div>
           )}
@@ -343,11 +194,7 @@ export function BoardDock({
           {dockMenu === 'more' && (
             <div
               data-scrollable="true"
-              className={`pointer-events-auto w-[250px] space-y-1 rounded-2xl border p-2 shadow-2xl ${
-                isPaper
-                  ? 'border-stone-300 bg-white text-zinc-900'
-                  : 'border-hairline bg-slatecard text-zinc-100'
-              }`}
+              className={`pointer-events-auto w-[250px] space-y-1 rounded-2xl border p-2 shadow-2xl border-ink-line bg-ink-900 text-ink-100`}
             >
               <button
                 type="button"
@@ -355,12 +202,10 @@ export function BoardDock({
                   setMinimapOverride((cur) => !(cur ?? trail.length > 1));
                   setDockMenu(null);
                 }}
-                className={`flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs ${
-                  isPaper ? 'hover:bg-stone-100' : 'hover:bg-obsidian'
-                }`}
+                className={`flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs hover:bg-ink-950`}
               >
                 <span className="inline-flex items-center gap-2">
-                  <MapIcon className="h-3.5 w-3.5 text-amberlink" />
+                  <MapIcon className="h-3.5 w-3.5 text-ink-50" />
                   {showMinimap ? 'Hide Minimap' : 'Show Minimap'}
                 </span>
               </button>
@@ -371,98 +216,19 @@ export function BoardDock({
                   setTourActive((t) => !t);
                   setDockMenu(null);
                 }}
-                className={`flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs ${
-                  isPaper ? 'hover:bg-stone-100' : 'hover:bg-obsidian'
-                }`}
+                className={`flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs hover:bg-ink-950`}
               >
                 <span className="inline-flex items-center gap-2">
                   {tourActive ? (
-                    <Pause className="h-3.5 w-3.5 text-tealrecord" />
+                    <Pause className="h-3.5 w-3.5 text-ink-200" />
                   ) : (
-                    <Play className="h-3.5 w-3.5 text-amberlink" />
+                    <Play className="h-3.5 w-3.5 text-ink-50" />
                   )}
                   {tourActive ? 'Stop Board Tour' : 'Play Board Tour'}
                 </span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  const nextSpeed: SweepSpeedMode =
-                    (settings.sweepSpeed ?? 'fast') === 'fast'
-                      ? 'thorough'
-                      : 'fast';
-                  saveSettings({ ...settings, sweepSpeed: nextSpeed });
-                  setDockMenu(null);
-                }}
-                className={`flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs ${
-                  isPaper ? 'hover:bg-stone-100' : 'hover:bg-obsidian'
-                }`}
-              >
-                <span className="inline-flex items-center gap-2">
-                  <Zap className="h-3.5 w-3.5 text-amberlink" />
-                  Sweep Speed
-                </span>
-                <span className="font-mono text-[10px] text-amberlink">
-                  {(settings.sweepSpeed ?? 'fast') === 'fast'
-                    ? 'Fast (5.5s)'
-                    : 'Thorough (9s)'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  openKeysOrSupport('byok');
-                  setDockMenu(null);
-                }}
-                className={`flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs ${
-                  isPaper ? 'hover:bg-stone-100' : 'hover:bg-obsidian'
-                }`}
-              >
-                <span className="inline-flex items-center gap-2">
-                  <Sparkles className="h-3.5 w-3.5 text-amberlink" />
-                  API Keys &amp; Support
-                </span>
-                <span className="font-mono text-[10px] uppercase text-amberlink">
-                  {settings.nanogptApiKey.trim() ? 'BYOK' : 'Open'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                data-rail-trigger="true"
-                onClick={() => {
-                  openRail('engines', true);
-                  setDockMenu(null);
-                }}
-                className={`flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs ${
-                  isPaper ? 'hover:bg-stone-100' : 'hover:bg-obsidian'
-                }`}
-              >
-                <span className="inline-flex items-center gap-2">
-                  <Sparkles className="h-3.5 w-3.5 text-tealrecord" />
-                  AI &amp; Web Engines
-                </span>
-                <span className="font-mono text-[10px] opacity-65">
-                  {aiReady ? 'AI' : 'Det'}
-                </span>
-              </button>
-
-              <div className="my-1 border-t border-hairline/60" />
-
-              <Link
-                href="/"
-                onClick={() => setDockMenu(null)}
-                className={`flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs ${
-                  isPaper ? 'hover:bg-stone-100' : 'hover:bg-obsidian'
-                }`}
-              >
-                <span className="inline-flex items-center gap-2">
-                  <BookOpen className="h-3.5 w-3.5 text-zinc-400" />
-                  Welcome &amp; Tour
-                </span>
-              </Link>
+              <div className="my-1 border-t border-ink-line/60" />
 
               <button
                 type="button"
@@ -470,9 +236,7 @@ export function BoardDock({
                   handleReturnHome();
                   setDockMenu(null);
                 }}
-                className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs text-roselore ${
-                  isPaper ? 'hover:bg-rose-50' : 'hover:bg-obsidian'
-                }`}
+                className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs text-danger-dark hover:bg-ink-950`}
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 Clear Board &amp; Return Home
@@ -482,11 +246,7 @@ export function BoardDock({
 
           {/* Single Unified Floating Pill Bar */}
           <div
-            className={`pointer-events-auto flex items-center gap-1 rounded-full border px-2 py-1.5 text-xs shadow-2xl ${
-              isPaper
-                ? 'border-stone-300 bg-white text-zinc-900'
-                : 'border-hairline bg-slatecard text-zinc-100'
-            }`}
+            className={`pointer-events-auto flex items-center gap-1 rounded-full border px-2 py-1.5 text-xs shadow-2xl border-ink-line bg-ink-900 text-ink-100`}
           >
             {/* 1. Branch / Hop Switcher */}
             <div className="flex items-center gap-0.5">
@@ -513,13 +273,11 @@ export function BoardDock({
                 title="Switch or prune investigation hops"
                 className={`inline-flex max-w-[165px] items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
                   dockMenu === 'hops'
-                    ? 'border-amberlink/60 bg-amberlink/15 text-amberlink'
-                    : isPaper
-                      ? 'border-stone-200 bg-stone-100 text-zinc-800 hover:border-amberlink'
-                      : 'border-hairline bg-obsidian text-zinc-200 hover:border-amberlink/50'
+                    ? 'border-ink-50/60 bg-ink-50/15 text-ink-50'
+                    : 'border-ink-line bg-ink-950 text-ink-200 hover:border-ink-50/50'
                 }`}
               >
-                <span className="font-mono text-[10px] text-amberlink">
+                <span className="font-mono text-[10px] text-ink-50">
                   #{(activeStepIndex >= 0 ? activeStepIndex : trail.length - 1) + 1}
                 </span>
                 <span className="truncate">
@@ -556,16 +314,14 @@ export function BoardDock({
             {(isolatedBranchId || selectedNode) && (
               <>
                 <span
-                  className={`mx-0.5 h-4 w-px ${
-                    isPaper ? 'bg-stone-300' : 'bg-hairline'
-                  }`}
+                  className={`mx-0.5 h-4 w-px bg-ink-line`}
                 />
                 {isolatedBranchId ? (
                   <button
                     type="button"
                     onClick={() => setIsolatedBranchId(null)}
                     title="Show all cards & threads (Esc)"
-                    className="inline-flex max-w-[150px] items-center gap-1 rounded-full border border-tealrecord/60 bg-tealrecord/15 px-2.5 py-1 text-[11px] font-semibold text-tealrecord hover:bg-tealrecord/25"
+                    className="inline-flex max-w-[150px] items-center gap-1 rounded-full border border-ink-200/60 bg-ink-200/15 px-2.5 py-1 text-[11px] font-semibold text-ink-200 hover:bg-ink-200/25"
                   >
                     <Focus className="h-3 w-3 shrink-0" />
                     <span className="truncate">Focused</span>
@@ -577,11 +333,7 @@ export function BoardDock({
                       type="button"
                       onClick={() => setIsolatedBranchId(selectedNode.id)}
                       title="Isolate full lineage for this selected card (Shift+Click)"
-                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
-                        isPaper
-                          ? 'border-teal-600/40 bg-teal-50 text-teal-800 hover:bg-teal-100'
-                          : 'border-tealrecord/45 bg-obsidian text-tealrecord hover:border-tealrecord'
-                      }`}
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition border-ink-200/45 bg-ink-950 text-ink-200 hover:border-ink-200`}
                     >
                       <Focus className="h-3 w-3" />
                       <span>Focus</span>
@@ -592,178 +344,34 @@ export function BoardDock({
             )}
 
             <span
-              className={`mx-0.5 h-4 w-px ${
-                isPaper ? 'bg-stone-300' : 'bg-hairline'
-              }`}
+              className={`mx-0.5 h-4 w-px bg-ink-line`}
             />
 
-            {/* 3. Layout & Compact/Full Density */}
+            {/* 3. View: layout mode & leads per hop */}
             <button
               type="button"
               onClick={() =>
-                setDockMenu((m) => (m === 'layout' ? null : 'layout'))
+                setDockMenu((m) => (m === 'view' ? null : 'view'))
               }
-              title="Layout mode, Surface theme & Tier filter"
+              title="Board layout & leads per hop"
               className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
-                dockMenu === 'layout' || tierFilter !== 'all'
-                  ? 'bg-amberlink/15 text-amberlink'
-                  : isPaper
-                    ? 'text-zinc-700 hover:bg-stone-100'
-                    : 'text-zinc-200 hover:bg-obsidian'
+                dockMenu === 'view'
+                  ? 'bg-ink-50/15 text-ink-50'
+                  : 'text-ink-200 hover:bg-ink-950'
               }`}
             >
-              <SlidersHorizontal className="h-3.5 w-3.5 text-amberlink" />
+              <SlidersHorizontal className="h-3.5 w-3.5 text-ink-50" />
               <span>
                 {layoutMode === 'flow'
-                  ? 'Flow'
-                  : layoutMode === 'zones'
-                    ? 'Zones'
+                  ? 'Threads'
+                  : layoutMode === 'matrix'
+                    ? 'Matrix'
                     : 'Timeline'}
               </span>
             </button>
 
-            <div
-              role="group"
-              aria-label="Board lead cap"
-              className={`inline-flex items-center rounded-full border p-0.5 font-mono text-[10px] font-semibold ${
-                isPaper
-                  ? 'border-stone-300 bg-stone-100'
-                  : 'border-hairline bg-obsidian'
-              }`}
-            >
-              <button
-                type="button"
-                onClick={() => handleChangeDensity('compact')}
-                title={
-                  expandedSources.size > 0
-                    ? 'Reset all expanded sources back to compact 8 leads/hop'
-                    : 'Compact view: top 8 leads per hop'
-                }
-                className={`rounded-full px-2 py-0.5 transition ${
-                  boardDensity === 'compact' && expandedSources.size === 0
-                    ? 'bg-amberlink/20 text-amberlink'
-                    : boardDensity === 'compact' && expandedSources.size > 0
-                      ? 'border border-amberlink/50 text-amber-200 hover:bg-amberlink/15'
-                      : isPaper
-                        ? 'text-zinc-500 hover:text-zinc-900'
-                        : 'text-zinc-400 hover:text-zinc-200'
-                }`}
-              >
-                8{boardDensity === 'compact' && expandedSources.size > 0 ? '↺' : ''}
-              </button>
-              <button
-                type="button"
-                onClick={() => handleChangeDensity('expanded')}
-                title="Expanded view: up to 16 leads per hop"
-                className={`rounded-full px-2 py-0.5 transition ${
-                  boardDensity === 'expanded'
-                    ? 'bg-amberlink/20 text-amberlink'
-                    : isPaper
-                      ? 'text-zinc-500 hover:text-zinc-900'
-                      : 'text-zinc-400 hover:text-zinc-200'
-                }`}
-              >
-                16
-              </button>
-            </div>
-
             <span
-              className={`mx-0.5 h-4 w-px ${
-                isPaper ? 'bg-stone-300' : 'bg-hairline'
-              }`}
-            />
-
-            {/* 4. Quick Tools: Inline Spotlight, +Note, Link */}
-            {spotlightOpen ? (
-              <div
-                className={`flex items-center gap-1 rounded-full border border-amberlink/60 px-2.5 py-0.5 ${
-                  isPaper ? 'bg-stone-50' : 'bg-obsidian'
-                }`}
-              >
-                <Search className="h-3 w-3 text-amberlink" />
-                <input
-                  ref={spotlightInputRef}
-                  type="text"
-                  value={spotlightQuery}
-                  onChange={(e) => setSpotlightQuery(e.target.value)}
-                  placeholder="Filter..."
-                  className={`w-24 bg-transparent text-[11px] focus:outline-none ${
-                    isPaper
-                      ? 'text-zinc-900 placeholder:text-zinc-400'
-                      : 'text-zinc-100 placeholder:text-zinc-500'
-                  }`}
-                />
-                {hasSpotlight && (
-                  <span className="font-mono text-[10px] text-amberlink">
-                    {spotlightMatchIds.size}
-                  </span>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSpotlightQuery('');
-                    setSpotlightOpen(false);
-                  }}
-                  className="rounded-full p-0.5 text-zinc-400 hover:text-zinc-200"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setSpotlightOpen(true);
-                  setTimeout(() => spotlightInputRef.current?.focus(), 20);
-                }}
-                title="Filter cards on board (F)"
-                className={`rounded-full p-1.5 transition ${
-                  hasSpotlight
-                    ? 'bg-amberlink/15 text-amberlink'
-                    : isPaper
-                      ? 'text-zinc-600 hover:bg-stone-100'
-                      : 'text-zinc-300 hover:bg-obsidian'
-                }`}
-              >
-                <Search className="h-3.5 w-3.5" />
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => addAnalystNoteAt()}
-              title="Drop Analyst Note card (or double-click canvas)"
-              className={`rounded-full p-1.5 transition ${
-                isPaper
-                  ? 'text-zinc-600 hover:bg-stone-100'
-                  : 'text-zinc-300 hover:bg-obsidian'
-              }`}
-            >
-              <StickyNote className="h-3.5 w-3.5 text-amberlink" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setLinkMode((v) => !v);
-                setLinkSourceId(null);
-              }}
-              title="Draw custom connector link between two cards"
-              className={`rounded-full p-1.5 transition ${
-                linkMode
-                  ? 'bg-tealrecord/20 text-tealrecord'
-                  : isPaper
-                    ? 'text-zinc-600 hover:bg-stone-100'
-                    : 'text-zinc-300 hover:bg-obsidian'
-              }`}
-            >
-              <Link2 className="h-3.5 w-3.5" />
-            </button>
-
-            <span
-              className={`mx-0.5 h-4 w-px ${
-                isPaper ? 'bg-stone-300' : 'bg-hairline'
-              }`}
+              className={`mx-0.5 h-4 w-px bg-ink-line`}
             />
 
             {/* 5. Zoom - / % (Fit All R) / + */}
@@ -783,13 +391,9 @@ export function BoardDock({
                   fitBounds(liveBounds, true);
                 }}
                 title="Fit entire board in view (R)"
-                className={`inline-flex items-center gap-1 rounded-full px-2 py-1 font-mono text-[10px] font-medium transition ${
-                  isPaper
-                    ? 'text-zinc-700 hover:bg-stone-100'
-                    : 'text-zinc-200 hover:bg-obsidian'
-                }`}
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-1 font-mono text-[10px] font-medium transition text-ink-200 hover:bg-ink-950`}
               >
-                <Maximize2 className="h-2.5 w-2.5 text-amberlink" />
+                <Maximize2 className="h-2.5 w-2.5 text-ink-50" />
                 <span ref={zoomLabelRef} className="min-w-[32px] text-center">
                   {Math.round(viewportRef.current.zoom * 100)}%
                 </span>
@@ -805,9 +409,7 @@ export function BoardDock({
             </div>
 
             <span
-              className={`mx-0.5 h-4 w-px ${
-                isPaper ? 'bg-stone-300' : 'bg-hairline'
-              }`}
+              className={`mx-0.5 h-4 w-px bg-ink-line`}
             />
 
             {/* 6. Overflow Menu */}
@@ -816,13 +418,11 @@ export function BoardDock({
               onClick={() =>
                 setDockMenu((m) => (m === 'more' ? null : 'more'))
               }
-              title="More board options (Minimap, Tour, AI Engines, Clear)"
+              title="More: Minimap, Tour, Clear board"
               className={`rounded-full p-1.5 transition ${
                 dockMenu === 'more'
-                  ? 'bg-amberlink/15 text-amberlink'
-                  : isPaper
-                    ? 'text-zinc-600 hover:bg-stone-100'
-                    : 'text-zinc-300 hover:bg-obsidian'
+                  ? 'bg-ink-50/15 text-ink-50'
+                  : 'text-ink-300 hover:bg-ink-950'
               }`}
             >
               <MoreHorizontal className="h-3.5 w-3.5" />

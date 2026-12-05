@@ -3,6 +3,8 @@
  * and strict API payload bounds.
  */
 
+import ipaddr from 'ipaddr.js';
+
 export function clampText(raw: unknown, maxLen: number): string {
   if (typeof raw !== 'string') return '';
   const trimmed = raw.trim();
@@ -28,39 +30,15 @@ export function sanitizeExternalUrl(raw?: string | null): string {
   }
 }
 
-function parseIpv4Octets(hostname: string): number[] | null {
-  const parts = hostname.split('.');
-  if (parts.length !== 4) return null;
-  const nums: number[] = [];
-  for (const part of parts) {
-    if (!/^\d{1,3}$/.test(part)) return null;
-    const n = Number(part);
-    if (!Number.isInteger(n) || n < 0 || n > 255) return null;
-    nums.push(n);
-  }
-  return nums;
-}
-
-function isDisallowedIpv4(octets: number[]): boolean {
-  const [a, b] = octets;
-  // 0.0.0.0/8 (this network)
-  if (a === 0) return true;
-  // 10.0.0.0/8 (RFC1918 private)
-  if (a === 10) return true;
-  // 100.64.0.0/10 (CGNAT)
-  if (a === 100 && b >= 64 && b <= 127) return true;
-  // 127.0.0.0/8 (loopback)
-  if (a === 127) return true;
-  // 169.254.0.0/16 (link-local / cloud metadata 169.254.169.254)
-  if (a === 169 && b === 254) return true;
-  // 172.16.0.0/12 (RFC1918 private)
-  if (a === 172 && b >= 16 && b <= 31) return true;
-  // 192.0.0.0/24 or 192.168.0.0/16
-  if (a === 192 && b === 168) return true;
-  if (a === 192 && b === 0) return true;
-  // 224.0.0.0/4 multicast + 240.0.0.0/4 reserved
-  if (a >= 224) return true;
-  return false;
+/**
+ * Allowlist, not blocklist: only plain public unicast passes. IPv6 must also sit
+ * in global unicast 2000::/3, because ipaddr.js calls the deprecated
+ * IPv4-compatible form (::7f00:1 = 127.0.0.1) "unicast".
+ */
+function isDisallowedIp(host: string): boolean {
+  const addr = ipaddr.process(host);
+  if (addr.range() !== 'unicast') return true;
+  return addr.kind() === 'ipv6' && (addr.toByteArray()[0] & 0xe0) !== 0x20;
 }
 
 export function isDisallowedHostname(hostname: string): boolean {
@@ -83,26 +61,8 @@ export function isDisallowedHostname(hostname: string): boolean {
     return true;
   }
 
-  const ipv4 = parseIpv4Octets(host);
-  if (ipv4) {
-    return isDisallowedIpv4(ipv4);
-  }
-
-  // IPv6 loopback, unspecified, ULA (fc00::/7), link-local (fe80::/10), IPv4-mapped (::ffff:)
-  if (host.includes(':')) {
-    if (
-      host === '::' ||
-      host === '::1' ||
-      host.startsWith('::ffff:') ||
-      host.startsWith('fc') ||
-      host.startsWith('fd') ||
-      host.startsWith('fe8') ||
-      host.startsWith('fe9') ||
-      host.startsWith('fea') ||
-      host.startsWith('feb')
-    ) {
-      return true;
-    }
+  if (ipaddr.isValid(host)) {
+    return isDisallowedIp(host);
   }
 
   return false;

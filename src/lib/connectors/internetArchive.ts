@@ -1,5 +1,4 @@
 import { SearchLens, SearchRecord } from '@/types/search';
-import { parsePromptConstraints } from '@/lib/relevance';
 import {
   cleanDateString,
   ConnectorRunContext,
@@ -57,25 +56,12 @@ export async function searchInternetArchive(
   lens: SearchLens,
   ctx?: ConnectorRunContext,
 ): Promise<SearchRecord[]> {
-  const clean = query.replace(/[()]/g, ' ').trim();
+  const clean = query.trim();
   if (!clean) return [];
 
-  // Build strict Lucene clauses so anchored numbers/versions (e.g. "gta 6" / "gta vi")
-  // and distinct topical terms must co-occur rather than fuzzy-matching one word.
-  const constraints = parsePromptConstraints(clean);
-  const clauses: string[] = [];
-  for (const anchor of constraints.anchored) {
-    const quotedAliases = anchor.aliases.slice(0, 4).map((a) => `"${a}"`);
-    clauses.push(`(${quotedAliases.join(' OR ')})`);
-  }
-  for (const term of constraints.topicalTerms) {
-    clauses.push(term);
-  }
-  const preciseExpr = clauses.length > 0 ? clauses.join(' AND ') : clean;
-
-  // Single broad round-trip (eliminates slow sequential retry); lens & relevance scoring handle ranking.
+  // Pass-through: the archive's own search handles the query as typed.
   const data = await fetchJsonWithTimeout<ArchiveResponse>(
-    buildArchiveUrl(`(${preciseExpr})`, 14),
+    buildArchiveUrl(clean, 14),
     {},
     resolveTimeoutMs(4200, ctx, 8500),
     ctx?.signal,

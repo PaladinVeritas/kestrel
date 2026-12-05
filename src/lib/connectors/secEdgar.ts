@@ -97,6 +97,7 @@ export async function searchSecEdgar(
       authors: names.slice(0, 3),
       tags: [`Form ${form}`, ...(cik ? [`CIK ${cik}`] : [])],
       rawEntities: names.slice(0, 5),
+      ...(cik ? { metadata: { cik } } : {}),
     };
   });
 }

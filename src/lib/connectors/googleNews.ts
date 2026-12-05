@@ -1,11 +1,5 @@
 import { SearchLens, SearchRecord } from '@/types/search';
 import {
-  buildNameOrClause,
-  detectOsintTarget,
-  isTwoWordEntityQuery,
-} from '@/lib/osintDetect';
-import { parseQueryOperators } from '@/lib/queryOperators';
-import {
   cleanDateString,
   composeAbortSignal,
   upstreamFetch,
@@ -42,25 +36,10 @@ export async function searchGoogleNews(
   rawPrompt?: string,
   ctx?: ConnectorRunContext,
 ): Promise<{ records: SearchRecord[]; skippedReason?: string }> {
-  const target = detectOsintTarget(rawPrompt || query, { lens });
-  const ops = parseQueryOperators(rawPrompt || query);
-  const unquotedClean =
-    ops.cleanedPrompt.replace(/"/g, ' ').replace(/\s+/g, ' ').trim() || query.trim();
-  const isTwoWord = !target && isTwoWordEntityQuery(rawPrompt || query);
-
-  let searchQ = query.trim();
-  if (target?.kind === 'person') {
-    const nameClause = buildNameOrClause(target.value);
-    // Keep top 1-2 context terms so regional press isn't over-constrained
-    const ctx = (target.contextTerms ?? []).slice(0, 2).join(' ');
-    searchQ = `${nameClause}${ctx ? ` ${ctx}` : ''}`;
-  } else if (isTwoWord) {
-    searchQ = buildNameOrClause(unquotedClean);
-  } else if (target?.kind === 'domain') {
-    searchQ = `"${target.value}" OR "${target.rootLabel}"`;
-  } else if (target?.kind === 'handle') {
-    searchQ = `"${target.value}"`;
-  }
+  // Pass-through: Google News understands quotes, site: and -term itself.
+  const searchQ = (rawPrompt || query)
+    .replace(/^(?:person|people):\s*/i, '')
+    .trim();
 
   if (!searchQ || searchQ.length < 2) {
     return { records: [] };
@@ -101,9 +80,6 @@ export async function searchGoogleNews(
       0,
       15,
     );
-
-    const isExactTarget =
-      target?.kind === 'person' || target?.kind === 'handle' || isTwoWord;
 
     const records: SearchRecord[] = [];
     for (let i = 0; i < items.length; i += 1) {
@@ -175,7 +151,6 @@ export async function searchGoogleNews(
           ...(publisher ? [publisher] : []),
           ...(pubHost ? [pubHost] : []),
         ],
-        ...(isExactTarget ? { metadata: { exactIndexMatch: 'press' } } : {}),
       });
     }
 

@@ -7,7 +7,6 @@ import type { ViewportState } from '@/lib/board/viewport';
 
 export interface MinimapProps {
   handleMinimapClick: (e: ReactMouseEvent<HTMLDivElement>) => void;
-  isPaper: boolean;
   minimapScale: { mw: number; mh: number; minX: number; minY: number; s: number; offX: number; offY: number; };
   boardLayout: BoardLayoutData;
   cardRectMap: Map<string, CardRect>;
@@ -18,7 +17,6 @@ export interface MinimapProps {
 
 export function Minimap({
   handleMinimapClick,
-  isPaper,
   minimapScale,
   boardLayout,
   cardRectMap,
@@ -32,11 +30,7 @@ export function Minimap({
         <div
           onClick={handleMinimapClick}
           title="Click anywhere on minimap to jump camera"
-          className={`hidden md:block fixed bottom-20 right-3 z-20 h-[110px] w-[176px] cursor-crosshair overflow-hidden rounded-xl border shadow-xl ${
-            isPaper
-              ? 'border-stone-300 bg-white'
-              : 'border-hairline bg-slatecard'
-          }`}
+          className={`hidden md:block fixed bottom-20 right-3 z-20 h-[110px] w-[176px] cursor-crosshair overflow-hidden rounded-xl border shadow-xl border-ink-line bg-ink-900`}
         >
           <svg
             width={minimapScale.mw}
@@ -60,8 +54,8 @@ export function Minimap({
                   width={w}
                   height={h}
                   rx={2}
-                  fill="rgba(217, 155, 56, 0.08)"
-                  stroke="rgba(148, 163, 184, 0.35)"
+                  fill="rgba(250, 250, 250, 0.08)"
+                  stroke="rgba(250, 250, 250, 0.3)"
                   strokeWidth={0.8}
                 />
               );
@@ -101,8 +95,8 @@ export function Minimap({
               }
               width={(hostSize.width / viewportRef.current.zoom) * minimapScale.s}
               height={(hostSize.height / viewportRef.current.zoom) * minimapScale.s}
-              fill="rgba(217, 155, 56, 0.1)"
-              stroke="#d99b38"
+              fill="rgba(250, 250, 250, 0.1)"
+              stroke="#FAFAFA"
               strokeWidth={1.2}
             />
           </svg>

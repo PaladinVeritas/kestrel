@@ -10,7 +10,7 @@ server:
 search:
   safe_search: 0
   autocomplete: ""
-  default_lang: "en"
+  default_lang: "all"
   formats:
     - html
     - json
@@ -18,3 +18,10 @@ search:
 outgoing:
   request_timeout: 3.0
   max_request_timeout: 4.5
+
+# The default general engines are only DuckDuckGo and Google CSE. Yahoo adds
+# regional pages they miss. Google and Qwant answer "access denied" from a
+# server IP; Bing and Brave returned nothing relevant in testing.
+engines:
+  - name: yahoo
+    disabled: false

@@ -26,7 +26,7 @@ export default function AmbientBackdrop({
         className="absolute inset-0"
         style={{
           backgroundImage:
-            'radial-gradient(rgba(148, 163, 184, 0.16) 1px, transparent 1px)',
+            'radial-gradient(rgba(250, 250, 250, 0.12) 1px, transparent 1px)',
           backgroundSize: '26px 26px',
         }}
       />
@@ -34,7 +34,7 @@ export default function AmbientBackdrop({
         className="absolute inset-0"
         style={{
           background:
-            'radial-gradient(ellipse 68% 44% at 50% 18%, rgba(217, 155, 56, 0.045), transparent 72%)',
+            'radial-gradient(ellipse 68% 44% at 50% 18%, rgba(250, 250, 250, 0.03), transparent 72%)',
         }}
       />
     </div>

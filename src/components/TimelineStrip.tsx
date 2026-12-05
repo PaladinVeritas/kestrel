@@ -80,18 +80,18 @@ export function TimelineStrip({
   const maxCount = Math.max(...buckets.map((b) => b.count), 1);
 
   return (
-    <div className="rounded-xl border border-hairline bg-slatecard px-4 py-3.5">
+    <div className="rounded-xl border border-ink-line bg-ink-900 px-4 py-3.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <Calendar className="h-3.5 w-3.5 text-amberlink" />
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-300">
+          <Calendar className="h-3.5 w-3.5 text-ink-50" />
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-ink-50">
             Archival Chronology
           </h3>
-          <span className="font-mono text-[10px] text-zinc-500">
+          <span className="font-mono text-[10px] text-ink-500">
             {buckets[0].label} — {buckets[buckets.length - 1].label}
           </span>
         </div>
-        <span className="text-[11px] text-zinc-500">
+        <span className="text-[11px] text-ink-500">
           Click any marker to filter evidence by date
         </span>
       </div>
@@ -99,7 +99,7 @@ export function TimelineStrip({
       <div className="relative mt-4 overflow-x-auto pb-1">
         <div className="relative flex min-w-[420px] items-center justify-between px-4 pt-4 pb-1">
           {/* Horizontal axis */}
-          <div className="pointer-events-none absolute left-6 right-6 top-[27px] h-px bg-gradient-to-r from-hairline via-amberlink/40 to-hairline" />
+          <div className="pointer-events-none absolute left-6 right-6 top-[27px] h-px bg-gradient-to-r from-ink-line via-ink-500 to-ink-line" />
 
           {buckets.map((bucket) => {
             const sizePx = 10 + Math.round((bucket.count / maxCount) * 8);
@@ -113,14 +113,14 @@ export function TimelineStrip({
                 }`}
                 className="group relative z-10 flex flex-col items-center gap-1.5 px-1 focus:outline-none"
               >
-                <span className="font-mono text-[10px] text-zinc-400 group-hover:text-amber-200">
+                <span className="font-mono text-[10px] text-ink-400 group-hover:text-ink-50">
                   {bucket.count}
                 </span>
                 <span
                   style={{ width: `${sizePx}px`, height: `${sizePx}px` }}
-                  className="rounded-full border border-amberlink/80 bg-obsidian shadow-[0_0_10px_rgba(217,155,56,0.35)] transition group-hover:scale-125 group-hover:bg-amberlink"
+                  className="rounded-full border border-ink-50 bg-ink-950 transition group-hover:scale-125 group-hover:bg-ink-50"
                 />
-                <span className="font-mono text-[11px] text-zinc-300 group-hover:text-amberlink">
+                <span className="font-mono text-[11px] text-ink-200 group-hover:text-ink-50">
                   {bucket.label}
                 </span>
               </button>

@@ -1,9 +1,5 @@
 import { AppSettings, ExecutionOrigin, SourceId, SourceStatus } from '@/types/search';
-import {
-  CLIENT_DIRECT_SOURCE_SET,
-  clientHandledSourceIds,
-  relaySweepConfig,
-} from '@/lib/clientSearch';
+import { CLIENT_DIRECT_SOURCE_SET } from '@/lib/clientSearch';
 
 // Per-browser record of recent live runs, so the Sources drawer can say whether
 // each connector has been answering. Not sensitive: outcomes and timings only.
@@ -111,20 +107,10 @@ export function healthOf(
   };
 }
 
-/** Sources that exist only through the relay (raw TCP, user-defined hosts). */
-export const RELAY_ONLY_SOURCE_IDS = new Set<SourceId>(['whois', 'custom']);
-
 /** Where a source would run on the next search, from settings alone. */
-export function currentOrigin(
-  sourceId: SourceId,
-  settings: AppSettings,
-  relayUp: boolean,
-): ExecutionOrigin {
-  if (RELAY_ONLY_SOURCE_IDS.has(sourceId)) return 'relay';
+export function currentOrigin(sourceId: SourceId, settings: AppSettings): ExecutionOrigin {
   if (CLIENT_DIRECT_SOURCE_SET.has(sourceId)) {
-    return settings.clientDirectFetch !== false || relayUp ? 'browser' : 'server';
+    return settings.clientDirectFetch !== false ? 'browser' : 'server';
   }
-  return relayUp && clientHandledSourceIds(relaySweepConfig(settings)).includes(sourceId)
-    ? 'relay'
-    : 'server';
+  return 'server';
 }

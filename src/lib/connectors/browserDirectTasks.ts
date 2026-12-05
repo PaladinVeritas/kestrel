@@ -8,7 +8,7 @@ import {
   SourceTier,
 } from '@/types/search';
 import { HANDLE_SKIP_SOURCE_IDS, OsintTarget } from '@/lib/osintDetect';
-import { buildTopicalQuery } from '@/lib/relevance';
+
 import { inferModeFromLens, WORKSPACE_MODES } from '@/lib/modes';
 import {
   ALL_SOURCES,
@@ -34,68 +34,14 @@ import { searchWikisource } from './wikisource';
 // (clientSearch.ts), so the two can't drift apart on queries, lenses or gating.
 // Must stay isomorphic: no server-only imports.
 
+// Pass-through: every text API receives the same query, as typed (see queryPlan.ts).
 export interface SweepQueries {
   coreQ: string;
-  topicalCoreQ: string;
-  topicalEsotericQ: string;
-  topicalPrimaryQ: string;
-  personHandleQ: string;
-  iaQuery: string;
-  openAlexQuery: string;
 }
 
-export function deriveSweepQueries(
-  queryPlan: QueryPlan,
-  lens: SearchLens,
-  osintTarget: OsintTarget | null,
-): SweepQueries {
-  const coreQ = queryPlan.coreQuery || queryPlan.originalPrompt;
-  const esotericQ = queryPlan.esotericQuery || coreQ;
-  const primaryQ = queryPlan.primaryQuery || coreQ;
-
-  const targetQuery = (fallback: string, preferAscii = false): string =>
-    osintTarget?.kind === 'domain'
-      ? osintTarget.rootLabel
-      : osintTarget?.kind === 'person'
-        ? (preferAscii && osintTarget.asciiValue) || osintTarget.value
-        : buildTopicalQuery(fallback);
-
-  const topicalCoreQ = targetQuery(coreQ);
-  const topicalEsotericQ = targetQuery(esotericQ);
-  const topicalPrimaryQ = targetQuery(primaryQ, true);
-
-  return {
-    coreQ,
-    topicalCoreQ,
-    topicalEsotericQ,
-    topicalPrimaryQ,
-    personHandleQ:
-      osintTarget?.kind === 'person'
-        ? osintTarget.asciiValue || osintTarget.value
-        : coreQ,
-    iaQuery: lens === 'primary' ? topicalPrimaryQ : topicalEsotericQ,
-    openAlexQuery: lens === 'deep' ? topicalEsotericQ : topicalCoreQ,
-  };
+export function deriveSweepQueries(queryPlan: QueryPlan): SweepQueries {
+  return { coreQ: queryPlan.coreQuery || queryPlan.originalPrompt };
 }
-
-/**
- * Non-CORS sources the browser takes over while the local relay is connected
- * (their tasks live in relayTasks.ts). free_web joins only with the user's own key.
- */
-export const RELAY_SOURCE_IDS = [
-  'youtube',
-  'google_news',
-  'wiby',
-  'propublica',
-  'sec_edgar',
-  'gdelt',
-  'wayback',
-  'courtlistener',
-  'littlesis',
-  'domain_osint',
-  'reddit',
-  'public_handles',
-] as const satisfies readonly SourceId[];
 
 export interface ConnectorTaskBase {
   sourceId: SourceId;
@@ -123,64 +69,64 @@ export function buildBrowserDirectTasks(
       sourceId: 'wikipedia',
       sourceName: 'Wikipedia',
       tier: 'archive',
-      cacheQuery: q.topicalCoreQ,
-      run: (ctx) => searchWikipedia(q.topicalCoreQ, lens, ctx),
+      cacheQuery: q.coreQ,
+      run: (ctx) => searchWikipedia(q.coreQ, lens, ctx),
     },
     {
       sourceId: 'internet_archive',
       sourceName: 'Internet Archive',
       tier: 'archive',
-      cacheQuery: q.iaQuery,
-      run: (ctx) => searchInternetArchive(q.iaQuery, lens, ctx),
+      cacheQuery: q.coreQ,
+      run: (ctx) => searchInternetArchive(q.coreQ, lens, ctx),
     },
     {
       sourceId: 'open_library',
       sourceName: 'Open Library',
       tier: 'archive',
-      cacheQuery: q.topicalEsotericQ,
-      run: (ctx) => searchOpenLibrary(q.topicalEsotericQ, lens, ctx),
+      cacheQuery: q.coreQ,
+      run: (ctx) => searchOpenLibrary(q.coreQ, lens, ctx),
     },
     {
       sourceId: 'wikisource',
       sourceName: 'Wikisource',
       tier: 'archive',
-      cacheQuery: q.topicalEsotericQ,
-      run: (ctx) => searchWikisource(q.topicalEsotericQ, lens, ctx),
+      cacheQuery: q.coreQ,
+      run: (ctx) => searchWikisource(q.coreQ, lens, ctx),
     },
     {
       sourceId: 'documentcloud',
       sourceName: 'DocumentCloud',
       tier: 'primary',
-      cacheQuery: q.topicalPrimaryQ,
-      run: (ctx) => searchDocumentCloud(q.topicalPrimaryQ, lens, ctx),
+      cacheQuery: q.coreQ,
+      run: (ctx) => searchDocumentCloud(q.coreQ, lens, ctx),
     },
     {
       sourceId: 'federal_register',
       sourceName: 'Federal Register',
       tier: 'primary',
-      cacheQuery: q.topicalPrimaryQ,
-      run: (ctx) => searchFederalRegister(q.topicalPrimaryQ, lens, ctx),
+      cacheQuery: q.coreQ,
+      run: (ctx) => searchFederalRegister(q.coreQ, lens, ctx),
     },
     {
       sourceId: 'openalex',
       sourceName: 'OpenAlex',
       tier: 'scholarship',
-      cacheQuery: q.openAlexQuery,
-      run: (ctx) => searchOpenAlex(q.openAlexQuery, lens, ctx),
+      cacheQuery: q.coreQ,
+      run: (ctx) => searchOpenAlex(q.coreQ, lens, ctx),
     },
     {
       sourceId: 'crossref',
       sourceName: 'CrossRef',
       tier: 'scholarship',
-      cacheQuery: q.topicalEsotericQ,
-      run: (ctx) => searchCrossRef(q.topicalEsotericQ, lens, ctx),
+      cacheQuery: q.coreQ,
+      run: (ctx) => searchCrossRef(q.coreQ, lens, ctx),
     },
     {
       sourceId: 'gleif',
       sourceName: 'GLEIF Corporate LEI',
       tier: 'primary',
-      cacheQuery: q.topicalPrimaryQ,
-      run: (ctx) => searchGleif(q.topicalPrimaryQ, lens, ctx),
+      cacheQuery: q.coreQ,
+      run: (ctx) => searchGleif(q.coreQ, lens, ctx),
     },
     {
       sourceId: 'hackernews',
@@ -195,26 +141,26 @@ export function buildBrowserDirectTasks(
       sourceId: 'stackexchange',
       sourceName: 'Stack Exchange',
       tier: 'community',
-      cacheQuery: q.topicalCoreQ,
+      cacheQuery: q.coreQ,
       cacheLensSensitive: true,
-      run: (ctx) => searchStackExchange(q.topicalCoreQ, lens, ctx),
+      run: (ctx) => searchStackExchange(q.coreQ, lens, ctx),
     },
     {
       sourceId: 'wikidata',
       sourceName: 'Wikidata Entities',
       tier: 'archive',
       cacheQuery:
-        osintTarget?.kind === 'handle' ? osintTarget.value : q.topicalCoreQ,
+        osintTarget?.kind === 'handle' ? osintTarget.value : q.coreQ,
       cacheLensSensitive: true,
       cacheExtra: targetExtra,
-      run: (ctx) => searchWikidata(q.topicalCoreQ, lens, ctx, originalPrompt),
+      run: (ctx) => searchWikidata(q.coreQ, lens, ctx, originalPrompt),
     },
     {
       sourceId: 'orcid',
       sourceName: 'ORCID Researchers',
       tier: 'scholarship',
-      cacheQuery: q.topicalPrimaryQ,
-      run: (ctx) => searchOrcid(q.topicalPrimaryQ, lens, ctx),
+      cacheQuery: q.coreQ,
+      run: (ctx) => searchOrcid(q.coreQ, lens, ctx),
     },
   ];
 }

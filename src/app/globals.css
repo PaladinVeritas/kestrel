@@ -7,8 +7,8 @@
 }
 
 body {
-  background-color: #0b0d10;
-  color: #e4e7ec;
+  background-color: #000000;
+  color: #fafafa;
   font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
 }
 
@@ -19,16 +19,16 @@ body {
 }
 
 ::-webkit-scrollbar-track {
-  background: #0b0d10;
+  background: #000000;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #242b37;
+  background: #262626;
   border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #353f50;
+  background: #404040;
 }
 
 @keyframes trailFlow {
@@ -62,7 +62,7 @@ body {
 
 @keyframes threadDraw {
   from {
-    stroke-dashoffset: 320;
+    stroke-dashoffset: 1;
   }
   to {
     stroke-dashoffset: 0;
@@ -81,14 +81,14 @@ body {
 }
 
 .bg-board-grid-dark {
-  background-color: #0b0d10;
-  background-image: radial-gradient(rgba(148, 163, 184, 0.14) 1px, transparent 1px);
+  background-color: #000000;
+  background-image: radial-gradient(rgba(250, 250, 250, 0.12) 1px, transparent 1px);
   background-size: 24px 24px;
 }
 
-.bg-board-grid-paper {
-  background-color: #f4f3ee;
-  background-image: radial-gradient(rgba(30, 41, 59, 0.16) 1px, transparent 1px);
+.bg-whiteboard {
+  background-color: #ffffff;
+  background-image: radial-gradient(rgba(0, 0, 0, 0.12) 1px, transparent 1px);
   background-size: 24px 24px;
 }
 
@@ -106,7 +106,8 @@ body {
 }
 
 .animate-thread-draw {
-  stroke-dasharray: 320;
+  /* Paired with pathLength={1} on the path, so any edge length draws fully. */
+  stroke-dasharray: 1;
   animation: threadDraw 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
@@ -114,12 +115,82 @@ body {
   animation: cardDropIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+/* Welcome page: teal glow backdrop + walking step highlight */
+.bg-welcome-glow {
+  background-color: #000000;
+  background-image:
+    linear-gradient(rgba(250, 250, 250, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(250, 250, 250, 0.04) 1px, transparent 1px);
+  background-size: 120px 120px;
+}
+
+.welcome-glow-layer {
+  background:
+    radial-gradient(ellipse 55% 45% at 62% 38%, rgba(45, 212, 191, 0.16), transparent 70%),
+    radial-gradient(ellipse 40% 35% at 25% 70%, rgba(74, 222, 128, 0.08), transparent 70%);
+}
+
+@keyframes glowDrift {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-3%, 2%, 0) scale(1.06);
+  }
+}
+
+/* Each of 5 steps is active for its 20% slot of a 10s cycle (delay = i * 2s). */
+@keyframes stepPulse {
+  0%, 2% {
+    border-color: rgba(38, 38, 38, 1);
+    background-color: rgba(10, 10, 10, 0.6);
+    box-shadow: none;
+  }
+  5%, 17% {
+    border-color: rgba(45, 212, 191, 0.9);
+    background-color: rgba(45, 212, 191, 0.1);
+    box-shadow: 0 0 28px rgba(45, 212, 191, 0.25);
+  }
+  20%, 100% {
+    border-color: rgba(38, 38, 38, 1);
+    background-color: rgba(10, 10, 10, 0.6);
+    box-shadow: none;
+  }
+}
+
+@keyframes connectorTrace {
+  0%, 2% {
+    opacity: 0.25;
+  }
+  5%, 17% {
+    opacity: 1;
+  }
+  20%, 100% {
+    opacity: 0.25;
+  }
+}
+
+.animate-glow-drift {
+  animation: glowDrift 18s ease-in-out infinite;
+}
+
+.animate-step-pulse {
+  animation: stepPulse 10s ease-in-out infinite both;
+}
+
+.animate-connector-trace {
+  animation: connectorTrace 10s ease-in-out infinite both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-trail-flow,
   .animate-fade-up,
   .animate-subtle-scan,
   .animate-thread-draw,
-  .animate-card-drop {
+  .animate-card-drop,
+  .animate-glow-drift,
+  .animate-step-pulse,
+  .animate-connector-trace {
     animation: none;
   }
 }

@@ -47,7 +47,6 @@ const ARCHIVE_60M_SOURCES = new Set<SourceId>([
 ]);
 
 const COMMUNITY_20M_SOURCES = new Set<SourceId>([
-  'youtube',
   'reddit',
   'hackernews',
   'stackexchange',
@@ -379,7 +378,7 @@ export function tryAcquireOutboundSlot(
 }
 
 function breakerThresholdFor(sourceId: SourceId): number {
-  if (sourceId === 'free_web' || sourceId === 'youtube') return 4;
+  if (sourceId === 'free_web') return 4;
   if (sourceId === 'reddit' || sourceId === 'public_handles') return 3;
   return 2;
 }

@@ -6,7 +6,6 @@ import { Minus, Plus } from 'lucide-react';
 
 export interface MobileBoardControlsProps {
   trail: TrailStep[];
-  isPaper: boolean;
   layoutMode: BoardLayoutMode;
   handleChangeLayoutMode: (m: BoardLayoutMode) => void;
   handleChangeDensity: (nextDensity: BoardDensityMode) => void;
@@ -20,7 +19,6 @@ export interface MobileBoardControlsProps {
 
 export function MobileBoardControls({
   trail,
-  isPaper,
   layoutMode,
   handleChangeLayoutMode,
   handleChangeDensity,
@@ -37,41 +35,29 @@ export function MobileBoardControls({
         <div
           className={`md:hidden fixed ${
             trail.length > 1 ? 'top-[140px]' : 'top-[104px]'
-          } right-2.5 z-20 flex items-center gap-0.5 rounded-xl border p-0.5 shadow-xl ${
-            isPaper
-              ? 'border-stone-300 bg-white text-zinc-900'
-              : 'border-hairline bg-slatecard text-zinc-100'
-          }`}
+          } right-2.5 z-20 flex items-center gap-0.5 rounded-xl border p-0.5 shadow-xl border-ink-line bg-ink-900 text-ink-100`}
         >
           <button
             type="button"
             onClick={() => {
-              const order: BoardLayoutMode[] = ['flow', 'zones', 'timeline'];
+              const order: BoardLayoutMode[] = ['flow', 'matrix', 'timeline'];
               const nextMode =
                 order[(order.indexOf(layoutMode) + 1) % order.length];
               handleChangeLayoutMode(nextMode);
             }}
-            className={`h-7 rounded-lg border px-1.5 font-mono text-[10px] font-medium ${
-              isPaper
-                ? 'border-stone-300 bg-stone-100 text-zinc-800'
-                : 'border-hairline bg-obsidian text-amber-200'
-            }`}
-            title="Cycle board layout (Flow / Zones / Timeline)"
+            className={`h-7 rounded-lg border px-1.5 font-mono text-[10px] font-medium border-ink-line bg-ink-950 text-ink-50`}
+            title="Cycle board layout (Threads / Matrix / Timeline)"
           >
             {layoutMode === 'flow'
-              ? 'Flow'
-              : layoutMode === 'zones'
-                ? 'Zones'
+              ? 'Threads'
+              : layoutMode === 'matrix'
+                ? 'Matrix'
                 : 'Time'}
           </button>
           <div
             role="group"
             aria-label="Mobile board lead cap"
-            className={`inline-flex h-7 items-center rounded-lg border p-0.5 font-mono text-[10px] font-semibold ${
-              isPaper
-                ? 'border-stone-300 bg-stone-100'
-                : 'border-hairline bg-obsidian'
-            }`}
+            className={`inline-flex h-7 items-center rounded-lg border p-0.5 font-mono text-[10px] font-semibold border-ink-line bg-ink-950`}
           >
             <button
               type="button"
@@ -79,12 +65,10 @@ export function MobileBoardControls({
               title="Compact 8 leads/hop (resets expanded sources)"
               className={`h-full rounded px-1.5 transition ${
                 boardDensity === 'compact' && expandedSources.size === 0
-                  ? 'bg-amberlink/20 text-amberlink'
+                  ? 'bg-ink-50/20 text-ink-50'
                   : boardDensity === 'compact' && expandedSources.size > 0
-                    ? 'text-amber-200'
-                    : isPaper
-                      ? 'text-zinc-600'
-                      : 'text-zinc-400'
+                    ? 'text-ink-50'
+                    : 'text-ink-400'
               }`}
             >
               8{boardDensity === 'compact' && expandedSources.size > 0 ? '↺' : ''}
@@ -95,10 +79,8 @@ export function MobileBoardControls({
               title="Expanded 16 leads/hop"
               className={`h-full rounded px-1.5 transition ${
                 boardDensity === 'expanded'
-                  ? 'bg-amberlink/20 text-amberlink'
-                  : isPaper
-                    ? 'text-zinc-600'
-                    : 'text-zinc-400'
+                  ? 'bg-ink-50/20 text-ink-50'
+                  : 'text-ink-400'
               }`}
             >
               16
@@ -107,9 +89,7 @@ export function MobileBoardControls({
           <button
             type="button"
             onClick={() => zoomBy(-0.18, 180)}
-            className={`inline-flex h-7 w-7 items-center justify-center rounded-lg ${
-              isPaper ? 'hover:bg-stone-100' : 'hover:bg-obsidian'
-            }`}
+            className={`inline-flex h-7 w-7 items-center justify-center rounded-lg hover:bg-ink-950`}
             aria-label="Zoom out"
           >
             <Minus className="h-3 w-3" />
@@ -117,9 +97,7 @@ export function MobileBoardControls({
           <button
             type="button"
             onClick={() => zoomBy(0.18, 180)}
-            className={`inline-flex h-7 w-7 items-center justify-center rounded-lg ${
-              isPaper ? 'hover:bg-stone-100' : 'hover:bg-obsidian'
-            }`}
+            className={`inline-flex h-7 w-7 items-center justify-center rounded-lg hover:bg-ink-950`}
             aria-label="Zoom in"
           >
             <Plus className="h-3 w-3" />
@@ -130,11 +108,7 @@ export function MobileBoardControls({
               setTourActive(false);
               fitBounds(liveBounds, true);
             }}
-            className={`h-7 rounded-lg border px-1.5 font-mono text-[10px] font-medium ${
-              isPaper
-                ? 'border-stone-300 bg-stone-100 text-zinc-800'
-                : 'border-hairline bg-obsidian text-zinc-200'
-            }`}
+            className={`h-7 rounded-lg border px-1.5 font-mono text-[10px] font-medium border-ink-line bg-ink-950 text-ink-200`}
             title="Fit board"
           >
             Fit

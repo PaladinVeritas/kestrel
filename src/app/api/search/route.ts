@@ -183,8 +183,14 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const body = (await req.json()) as SearchRequestBody;
-    const prompt = body.prompt?.trim();
+    const body = (await req.json().catch(() => null)) as SearchRequestBody | null;
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return NextResponse.json(
+        { error: 'Request body must be a JSON object' },
+        { status: 400 },
+      );
+    }
+    const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
     if (!prompt) {
       return NextResponse.json(
         { error: 'Search prompt is required' },
@@ -260,10 +266,15 @@ export async function POST(req: NextRequest) {
     const disabledSources = (Object.keys(effectiveEnabledSources) as SourceId[])
       .filter((sid) => effectiveEnabledSources[sid] === false);
 
+    // Only server-owned SearXNG configs set hideProviderLabel; a header URL that
+    // was ignored (production, or SEARXNG_URL set) must not disable the cache.
+    const usesCustomSearxng =
+      freeWebConfig.provider === 'searxng' && !freeWebConfig.hideProviderLabel;
+
     const isSweepCacheEligible =
       !activeByok &&
       !req.headers.get('x-freeweb-key')?.trim() &&
-      !req.headers.get('x-searxng-url')?.trim() &&
+      !usesCustomSearxng &&
       !req.headers.get('x-courtlistener-token')?.trim();
 
     const sweepCacheKey = isSweepCacheEligible

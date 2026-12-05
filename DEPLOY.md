@@ -66,6 +66,8 @@ kestrel-sync() {
 }
 ```
 
+On Windows, `launcher.cmd` option 7 runs the same steps (`scripts/deploy.sh`) inside WSL. It reads the target from a git-ignored `.env.deploy.local` (`KESTREL_SSH=user@host`, `KESTREL_REMOTE=/var/www/app`). Before it syncs anything, it typechecks, asks for confirmation, and refuses to go on unless: the login uses an SSH key (no passwords), the account isn't root, and the remote folder already holds `docker-compose.prod.yml` and `.env.production`.
+
 What each step guards against:
 - **`caddy validate`, run first:** a broken Caddyfile stops the deploy while the old Caddy keeps serving. A restart with a bad config would take the whole site down.
 - **Restart Caddy only if its file changed:** `Caddyfile` is a single-file bind mount, and rsync replaces files rather than editing them in place. A running container keeps reading the old copy until it restarts. Caddy is restarted *before* the app because the new app's rate limiter relies on the `X-Real-IP` header that the new Caddyfile sets, while the old app still works behind the new Caddy.

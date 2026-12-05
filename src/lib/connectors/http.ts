@@ -1,19 +1,10 @@
+import { decodeHTML } from 'entities';
+
 export const RESEARCH_USER_AGENT =
   'DarkSearchResearch/1.0 (local-research@darksearch.local)';
 
-type UpstreamFetch = (url: string, init?: RequestInit) => Promise<Response>;
-
-// Browser-only override: while the local relay is connected, connectors fetch
-// through it. Module state is per-process on the server, so it stays unset there.
-let browserTransport: UpstreamFetch | null = null;
-
-export function setUpstreamTransport(transport: UpstreamFetch | null): void {
-  if (typeof window === 'undefined') return;
-  browserTransport = transport;
-}
-
 export function upstreamFetch(url: string, init?: RequestInit): Promise<Response> {
-  return browserTransport ? browserTransport(url, init) : fetch(url, init);
+  return fetch(url, init);
 }
 
 export interface ConnectorRunContext {
@@ -183,29 +174,8 @@ export function stripHtml(input: unknown): string {
     }
     return '';
   }
-  return input
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&#x([0-9a-f]+);/gi, (full, hex: string) => {
-      const code = Number.parseInt(hex, 16);
-      return code >= 0x20 && code <= 0x10ffff
-        ? String.fromCodePoint(code)
-        : full;
-    })
-    .replace(/&#([0-9]+);/g, (full, dec: string) => {
-      const code = Number.parseInt(dec, 10);
-      return code >= 0x20 && code <= 0x10ffff
-        ? String.fromCodePoint(code)
-        : full;
-    })
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;|&#0?39;/g, "'")
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&ndash;/g, '–')
-    .replace(/&mdash;/g, '—')
-    .replace(/&hellip;/g, '…')
+  return decodeHTML(input.replace(/<[^>]+>/g, ' '))
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }

@@ -1,5 +1,6 @@
 import type { SourceId } from '@/types/search';
 import { parseQueryOperators } from '@/lib/queryOperators';
+import { parse as parseDomain } from 'tldts';
 
 export type HandlePlatformHint =
   | 'reddit'
@@ -31,7 +32,7 @@ export function getPrioritySourcesForTarget(
   if (target?.kind === 'domain') {
     return ['free_web', 'domain_osint'];
   }
-  return ['free_web', 'youtube', 'google_news'];
+  return ['free_web', 'google_news'];
 }
 
 /**
@@ -53,51 +54,13 @@ export const HANDLE_SKIP_SOURCE_IDS: ReadonlySet<SourceId> = new Set<SourceId>([
   'internet_archive',
 ]);
 
-const NON_DOMAIN_EXTENSIONS = new Set([
-  'pdf',
-  'png',
-  'jpg',
-  'jpeg',
-  'gif',
-  'svg',
-  'webp',
-  'ico',
-  'json',
-  'csv',
-  'txt',
-  'md',
-  'doc',
-  'docx',
-  'xls',
-  'xlsx',
-  'ppt',
-  'pptx',
-  'xml',
-  'yaml',
-  'yml',
-  'zip',
-  'tar',
-  'gz',
-  'rar',
-  '7z',
-  'mp4',
-  'mov',
-  'avi',
-  'mkv',
-  'mp3',
-  'wav',
-  'ogg',
-  'html',
-  'htm',
-  'js',
-  'ts',
-  'tsx',
-  'jsx',
-  'css',
-  'py',
-  'exe',
-  'dll',
-]);
+// Real TLDs that a bare token far more often uses as a file extension
+// (readme.md, setup.py). Inside an explicit http(s):// URL they still count.
+const FILE_LIKE_TLDS = new Set(['md', 'py', 'zip', 'mov']);
+
+function hasIcannSuffix(host: string): boolean {
+  return parseDomain(host).isIcann === true;
+}
 
 const GENERIC_SINGLE_WORDS = new Set([
   'history',
@@ -336,18 +299,7 @@ export function isTwoWordEntityQuery(raw: string): boolean {
 }
 
 function extractRootLabel(domain: string): string {
-  const parts = domain.split('.').filter(Boolean);
-  if (parts.length >= 3) {
-    const secondLast = parts[parts.length - 2];
-    if (
-      parts[parts.length - 1].length === 2 &&
-      ['co', 'com', 'org', 'net', 'gov', 'edu', 'ac'].includes(secondLast)
-    ) {
-      return parts[parts.length - 3];
-    }
-    return parts[parts.length - 2];
-  }
-  return parts[0] ?? domain;
+  return parseDomain(domain).domainWithoutSuffix || domain.split('.')[0] || domain;
 }
 
 const PREFIX_NAME_RE =
@@ -482,8 +434,7 @@ export function detectOsintTarget(
   const urlMatch = trimmed.match(/https?:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?::\d+)?/i);
   if (urlMatch) {
     const cleaned = urlMatch[1].toLowerCase().replace(/^www\./, '');
-    const tld = cleaned.split('.').pop() ?? '';
-    if (!NON_DOMAIN_EXTENSIONS.has(tld) && /[a-z]/i.test(tld)) {
+    if (hasIcannSuffix(cleaned)) {
       return {
         kind: 'domain',
         value: cleaned,
@@ -499,8 +450,7 @@ export function detectOsintTarget(
     const rawCandidate = match[1];
     const cleaned = rawCandidate.toLowerCase().replace(/^www\./, '');
     const tld = cleaned.split('.').pop() ?? '';
-    if (NON_DOMAIN_EXTENSIONS.has(tld)) continue;
-    if (!/[a-z]/i.test(tld)) continue;
+    if (FILE_LIKE_TLDS.has(tld) || !hasIcannSuffix(cleaned)) continue;
     if (cleaned.length < 4) continue;
     return {
       kind: 'domain',

@@ -1,13 +1,9 @@
 import type { NextConfig } from 'next';
-import { BROWSER_DIRECT_ORIGINS, RELAY_ORIGIN } from './src/lib/connectors/browserOrigins';
+import { BROWSER_DIRECT_ORIGINS } from './src/lib/connectors/browserOrigins';
 
 const isProd = process.env.NODE_ENV === 'production';
 
-const CLIENT_DIRECT_CONNECT_ORIGINS = [
-  ...BROWSER_DIRECT_ORIGINS,
-  // Optional local relay; only probed when the user enables it.
-  RELAY_ORIGIN,
-].join(' ');
+const CLIENT_DIRECT_CONNECT_ORIGINS = BROWSER_DIRECT_ORIGINS.join(' ');
 
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",

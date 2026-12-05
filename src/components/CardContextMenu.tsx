@@ -15,7 +15,6 @@ export interface CardContextMenuState {
 
 export interface CardContextMenuProps {
   cardContextMenu: CardContextMenuState;
-  isPaper: boolean;
   handleBranchFromNode: (node: BoardNode) => void;
   handleCustomBranchFromNode: (node: BoardNode) => void;
   setIsolatedBranchId: Dispatch<SetStateAction<string | null>>;
@@ -35,7 +34,6 @@ export interface CardContextMenuProps {
 
 export function CardContextMenu({
   cardContextMenu,
-  isPaper,
   handleBranchFromNode,
   handleCustomBranchFromNode,
   setIsolatedBranchId,
@@ -62,23 +60,17 @@ export function CardContextMenu({
             left: cardContextMenu.x,
             top: cardContextMenu.y,
           }}
-          className={`fixed z-50 w-[216px] overflow-hidden rounded-2xl border p-1.5 shadow-2xl ${
-            isPaper
-              ? 'border-stone-300 bg-white text-zinc-900'
-              : 'border-hairline bg-slatecard text-zinc-100'
-          }`}
+          className={`fixed z-50 w-[216px] overflow-hidden rounded-2xl border p-1.5 shadow-2xl border-ink-line bg-ink-900 text-ink-100`}
         >
           {cardContextMenu.node && (
             <>
               <div
-                className={`mb-1 flex items-center justify-between gap-2 border-b px-2.5 py-1.5 ${
-                  isPaper ? 'border-stone-200' : 'border-hairline/70'
-                }`}
+                className={`mb-1 flex items-center justify-between gap-2 border-b px-2.5 py-1.5 border-ink-line/70`}
               >
                 <span className="truncate text-[11px] font-semibold">
                   {cardContextMenu.node.label}
                 </span>
-                <span className="shrink-0 rounded bg-amberlink/15 px-1.5 py-0.5 font-mono text-[9px] uppercase text-amberlink">
+                <span className="shrink-0 rounded bg-ink-50/15 px-1.5 py-0.5 font-mono text-[9px] uppercase text-ink-50">
                   {cardContextMenu.node.type}
                 </span>
               </div>
@@ -87,9 +79,7 @@ export function CardContextMenu({
                 <button
                   type="button"
                   onClick={() => handleBranchFromNode(cardContextMenu.node!)}
-                  className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs font-medium text-tealrecord ${
-                    isPaper ? 'hover:bg-stone-100' : 'hover:bg-obsidian'
-                  }`}
+                  className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs font-medium text-ink-200 hover:bg-ink-950`}
                 >
                   <GitBranch className="h-3.5 w-3.5 shrink-0" />
                   <span>Branch from this card</span>
@@ -101,11 +91,9 @@ export function CardContextMenu({
                 onClick={() =>
                   handleCustomBranchFromNode(cardContextMenu.node!)
                 }
-                className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs ${
-                  isPaper ? 'hover:bg-stone-100' : 'hover:bg-obsidian'
-                }`}
+                className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs hover:bg-ink-950`}
               >
-                <Search className="h-3.5 w-3.5 shrink-0 text-amberlink" />
+                <Search className="h-3.5 w-3.5 shrink-0 text-ink-50" />
                 <span>Branch custom query…</span>
               </button>
 
@@ -116,11 +104,9 @@ export function CardContextMenu({
                   setIsolatedBranchId((cur) => (cur === nid ? null : nid));
                   setCardContextMenu(null);
                 }}
-                className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs ${
-                  isPaper ? 'hover:bg-stone-100' : 'hover:bg-obsidian'
-                }`}
+                className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs hover:bg-ink-950`}
               >
-                <Focus className="h-3.5 w-3.5 shrink-0 text-tealrecord" />
+                <Focus className="h-3.5 w-3.5 shrink-0 text-ink-200" />
                 <span>
                   {isolatedBranchId === cardContextMenu.node.id
                     ? 'Exit Branch Focus'
@@ -136,11 +122,9 @@ export function CardContextMenu({
                   openDossier(n.type === 'inquiry' ? 'brief' : 'card');
                   setCardContextMenu(null);
                 }}
-                className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs ${
-                  isPaper ? 'hover:bg-stone-100' : 'hover:bg-obsidian'
-                }`}
+                className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs hover:bg-ink-950`}
               >
-                <BookOpen className="h-3.5 w-3.5 shrink-0 text-amberlink" />
+                <BookOpen className="h-3.5 w-3.5 shrink-0 text-ink-50" />
                 <span>
                   {cardContextMenu.node.type === 'inquiry'
                     ? 'View Brief'
@@ -158,11 +142,9 @@ export function CardContextMenu({
                       );
                       setCardContextMenu(null);
                     }}
-                    className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs ${
-                      isPaper ? 'hover:bg-stone-100' : 'hover:bg-obsidian'
-                    }`}
+                    className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs hover:bg-ink-950`}
                   >
-                    <Bookmark className="h-3.5 w-3.5 shrink-0 text-amberlink" />
+                    <Bookmark className="h-3.5 w-3.5 shrink-0 text-ink-50" />
                     <span>
                       {pinnedIds.has(cardContextMenu.node.record.id)
                         ? 'Unpin from Case'
@@ -175,11 +157,9 @@ export function CardContextMenu({
                       target="_blank"
                       rel="noopener noreferrer"
                       onClick={() => setCardContextMenu(null)}
-                      className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs ${
-                        isPaper ? 'hover:bg-stone-100' : 'hover:bg-obsidian'
-                      }`}
+                      className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs hover:bg-ink-950`}
                     >
-                      <ExternalLink className="h-3.5 w-3.5 shrink-0 text-amberlink" />
+                      <ExternalLink className="h-3.5 w-3.5 shrink-0 text-ink-50" />
                       <span>Open Source ↗</span>
                     </a>
                   )}
@@ -195,11 +175,9 @@ export function CardContextMenu({
                     );
                     setCardContextMenu(null);
                   }}
-                  className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs ${
-                    isPaper ? 'hover:bg-stone-100' : 'hover:bg-obsidian'
-                  }`}
+                  className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs hover:bg-ink-950`}
                 >
-                  <Bookmark className="h-3.5 w-3.5 shrink-0 text-amberlink" />
+                  <Bookmark className="h-3.5 w-3.5 shrink-0 text-ink-50" />
                   <span>
                     {pinnedIds.has(cardContextMenu.node.entity.id)
                       ? 'Unpin Entity'
@@ -213,11 +191,9 @@ export function CardContextMenu({
           {cardContextMenu.note && (
             <>
               <div
-                className={`mb-1 flex items-center justify-between gap-2 border-b px-2.5 py-1.5 ${
-                  isPaper ? 'border-stone-200' : 'border-hairline/70'
-                }`}
+                className={`mb-1 flex items-center justify-between gap-2 border-b px-2.5 py-1.5 border-ink-line/70`}
               >
-                <span className="truncate font-mono text-[10px] uppercase text-zinc-400">
+                <span className="truncate font-mono text-[10px] uppercase text-ink-400">
                   Analyst Note
                 </span>
               </div>
@@ -242,9 +218,7 @@ export function CardContextMenu({
                     trailLabel: shortLabel,
                   });
                 }}
-                className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs font-medium text-tealrecord disabled:opacity-40 ${
-                  isPaper ? 'hover:bg-stone-100' : 'hover:bg-obsidian'
-                }`}
+                className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs font-medium text-ink-200 disabled:opacity-40 hover:bg-ink-950`}
               >
                 <GitBranch className="h-3.5 w-3.5 shrink-0" />
                 <span>Branch from note text</span>
@@ -261,9 +235,7 @@ export function CardContextMenu({
                   );
                   setCardContextMenu(null);
                 }}
-                className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs text-roselore ${
-                  isPaper ? 'hover:bg-stone-100' : 'hover:bg-obsidian'
-                }`}
+                className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs text-danger-dark hover:bg-ink-950`}
               >
                 <Trash2 className="h-3.5 w-3.5 shrink-0" />
                 <span>Delete Note</span>

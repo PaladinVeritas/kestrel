@@ -63,14 +63,6 @@ export const RECOMMENDED_NANOGPT_MODELS: Array<{
 
 export const ALL_SOURCES: SourceDescriptor[] = [
   {
-    id: 'youtube',
-    name: 'YouTube',
-    tier: 'open_web',
-    modes: [],
-    shortDesc: 'Live YouTube video investigations, deep dives, podcasts & niche channels',
-    defaultEnabled: true,
-  },
-  {
     id: 'free_web',
     name: 'Live Web',
     tier: 'open_web',
@@ -180,7 +172,7 @@ export const ALL_SOURCES: SourceDescriptor[] = [
     name: 'GDELT Global Press',
     tier: 'open_web',
     modes: ['deep'],
-    shortDesc: 'Global news monitoring, including regional reporting that mainstream indexes miss',
+    shortDesc: 'Global news monitoring from the last 3 months, including regional reporting that mainstream indexes miss',
     defaultEnabled: true,
   },
   {
@@ -224,23 +216,6 @@ export const ALL_SOURCES: SourceDescriptor[] = [
     modes: [],
     triggers: ['domain'],
     shortDesc: 'Auto-runs on domain queries: RDAP registration, DNS TXT/MX/A & CertSpotter CT subdomains',
-    defaultEnabled: true,
-  },
-  {
-    id: 'custom',
-    name: 'Custom sources',
-    tier: 'archive',
-    modes: ['osint', 'primary', 'deep'],
-    shortDesc: 'Your own archive APIs and RSS/Atom feeds, set up below. Needs the local relay',
-    defaultEnabled: true,
-  },
-  {
-    id: 'whois',
-    name: 'WHOIS (local relay)',
-    tier: 'primary',
-    modes: [],
-    triggers: ['domain'],
-    shortDesc: 'Raw registry WHOIS on domain queries; fills gaps RDAP misses (many country domains). Needs the local relay',
     defaultEnabled: true,
   },
   {
@@ -328,7 +303,6 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   deepSocialDork: false,
   sweepSpeed: 'fast',
   clientDirectFetch: true,
-  relayEnabled: false,
   enabledSources: { ...DEFAULT_ENABLED_SOURCES },
 };
 
@@ -338,32 +312,32 @@ export const TIER_META: Record<
 > = {
   primary: {
     label: 'Primary Record',
-    colorClass: 'text-tealrecord',
-    dotClass: 'bg-tealrecord',
-    badgeClass: 'border-tealrecord/35 bg-tealrecord/10 text-tealrecord',
+    colorClass: 'text-tier-primary-dark',
+    dotClass: 'bg-tier-primary-dark',
+    badgeClass: 'border-tier-primary-dark/35 bg-tier-primary-dark/10 text-tier-primary-dark',
   },
   community: {
     label: 'Community & Forums',
-    colorClass: 'text-orange-400',
-    dotClass: 'bg-orange-400',
-    badgeClass: 'border-orange-400/35 bg-orange-400/10 text-orange-300',
+    colorClass: 'text-tier-community-dark',
+    dotClass: 'bg-tier-community-dark',
+    badgeClass: 'border-tier-community-dark/35 bg-tier-community-dark/10 text-tier-community-dark',
   },
   archive: {
     label: 'Rare Archive',
-    colorClass: 'text-violetarchive',
-    dotClass: 'bg-violetarchive',
-    badgeClass: 'border-violetarchive/35 bg-violetarchive/10 text-violetarchive',
+    colorClass: 'text-tier-archive-dark',
+    dotClass: 'bg-tier-archive-dark',
+    badgeClass: 'border-tier-archive-dark/35 bg-tier-archive-dark/10 text-tier-archive-dark',
   },
   scholarship: {
     label: 'Hidden Scholarship',
-    colorClass: 'text-sky-400',
-    dotClass: 'bg-sky-400',
-    badgeClass: 'border-sky-400/35 bg-sky-400/10 text-sky-300',
+    colorClass: 'text-tier-scholarship-dark',
+    dotClass: 'bg-tier-scholarship-dark',
+    badgeClass: 'border-tier-scholarship-dark/35 bg-tier-scholarship-dark/10 text-tier-scholarship-dark',
   },
   open_web: {
     label: 'Deep / Fringe Web',
-    colorClass: 'text-amberlink',
-    dotClass: 'bg-amberlink',
-    badgeClass: 'border-amberlink/35 bg-amberlink/10 text-amberlink',
+    colorClass: 'text-tier-open_web-dark',
+    dotClass: 'bg-tier-open_web-dark',
+    badgeClass: 'border-tier-open_web-dark/35 bg-tier-open_web-dark/10 text-tier-open_web-dark',
   },
 };

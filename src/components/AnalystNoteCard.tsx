@@ -5,6 +5,7 @@ import { X } from 'lucide-react';
 import type { BoardManualLink, BoardNoteCard } from '@/types/search';
 import type { CardContextMenuState } from './CardContextMenu';
 import type { DockMenu } from './BoardDock';
+import { INK, SIGNAL, TIER } from '@/lib/palette';
 
 export const NOTE_COLOR_CYCLE: BoardNoteCard['color'][] = [
   'slate',
@@ -14,10 +15,10 @@ export const NOTE_COLOR_CYCLE: BoardNoteCard['color'][] = [
 ];
 
 const NOTE_COLOR_HEX: Record<BoardNoteCard['color'], string> = {
-  slate: '#64748b',
-  amber: '#d99b38',
-  teal: '#3ba89c',
-  violet: '#9b7ede',
+  slate: INK[400],
+  amber: SIGNAL,
+  teal: TIER.primary,
+  violet: TIER.archive,
 };
 
 export const NOTE_SIZE = { width: 236, height: 142 };
@@ -32,7 +33,6 @@ export interface AnalystNoteCardProps {
   setHoveredId: Dispatch<SetStateAction<string | null>>;
   setDockMenu: Dispatch<SetStateAction<DockMenu>>;
   setCardContextMenu: Dispatch<SetStateAction<CardContextMenuState | null>>;
-  isPaper: boolean;
   setNotes: Dispatch<SetStateAction<BoardNoteCard[]>>;
   setManualLinks: Dispatch<SetStateAction<BoardManualLink[]>>;
 }
@@ -47,7 +47,6 @@ export function AnalystNoteCard({
   setHoveredId,
   setDockMenu,
   setCardContextMenu,
-  isPaper,
   setNotes,
   setManualLinks,
 }: AnalystNoteCardProps) {
@@ -90,13 +89,9 @@ export function AnalystNoteCard({
         width: NOTE_SIZE.width,
         height: NOTE_SIZE.height,
       }}
-      className={`animate-card-drop absolute z-20 flex flex-col rounded-xl border p-2.5 shadow-xl ${
-        isDraggingThis ? 'z-30 ring-2 ring-amberlink/50' : ''
-      } ${
-        isPaper
-          ? 'border-stone-300 bg-white text-zinc-900'
-          : 'border-hairline bg-slateelevated text-zinc-100'
-      } ${isLinkSrc ? 'ring-2 ring-tealrecord border-dashed' : ''} ${
+      className={`animate-card-drop absolute z-20 flex flex-col rounded-lg border p-2.5 shadow-sm ${
+        isDraggingThis ? 'z-30 shadow-lg ring-1 ring-ink-950/20' : ''
+      } border-card-line bg-amber-50 text-ink-900 ${isLinkSrc ? 'ring-2 ring-accent border-dashed' : ''} ${
         matchesSpot ? 'opacity-100' : 'opacity-25'
       }`}
     >
@@ -105,7 +100,7 @@ export function AnalystNoteCard({
         className="absolute left-3 right-3 top-0 h-[3px] rounded-b"
       />
       <div className="mb-1.5 flex items-center justify-between pt-0.5">
-        <span className="font-mono text-[10px] uppercase tracking-wider text-zinc-400 cursor-move">
+        <span className="font-mono text-[10px] uppercase tracking-wider text-ink-500 cursor-move">
           Analyst Note
         </span>
         <div className="flex items-center gap-1">
@@ -123,9 +118,7 @@ export function AnalystNoteCard({
               }
               className={`h-2.5 w-2.5 rounded-full border ${
                 note.color === c
-                  ? isPaper
-                    ? 'border-zinc-900 scale-110'
-                    : 'border-white scale-110'
+                  ? 'border-ink-950 scale-110'
                   : 'border-transparent opacity-60'
               }`}
               style={{
@@ -146,7 +139,7 @@ export function AnalystNoteCard({
                 ),
               );
             }}
-            className="ml-1 rounded p-0.5 text-zinc-400 hover:text-roselore"
+            className="ml-1 rounded p-0.5 text-ink-500 hover:text-danger"
             title="Delete note"
           >
             <X className="h-3 w-3" />
@@ -166,11 +159,7 @@ export function AnalystNoteCard({
           )
         }
         placeholder="Write hypothesis, observation, or date link..."
-        className={`flex-1 resize-none bg-transparent text-xs leading-relaxed focus:outline-none ${
-          isPaper
-            ? 'text-zinc-800 placeholder:text-zinc-400'
-            : 'text-zinc-200 placeholder:text-zinc-500'
-        }`}
+        className={`flex-1 resize-none bg-transparent text-xs leading-relaxed focus:outline-none text-ink-900 placeholder:text-ink-500`}
       />
     </div>
   );

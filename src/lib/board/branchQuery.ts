@@ -22,13 +22,12 @@ export function deriveBranchQueryForNode(
     const leftSide = suffixSplit?.[1]?.trim() || '';
     const candidate =
       leftSide.split(/\s+/).length >= 2 ? leftSide : raw;
-    const words = candidate.split(/\s+/).slice(0, 8).join(' ');
-    const query =
-      words.length > 72 ? `${words.slice(0, 71).trimEnd()}` : words;
+    // Server rejects prompts over 500 chars (MAX_PROMPT_LENGTH in /api/search).
+    const query = candidate.slice(0, 500).trimEnd();
     const label =
       candidate.length > 32 ? `${candidate.slice(0, 31).trimEnd()}…` : candidate;
     return {
-      query: query || raw.slice(0, 72),
+      query: query || raw.slice(0, 500),
       label: label || node.label,
     };
   }

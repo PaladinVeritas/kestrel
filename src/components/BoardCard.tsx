@@ -21,7 +21,6 @@ export interface BoardCardProps {
   spotlightMatchIds: Set<string>;
   branchLineage: BranchLineageResult | null;
   draggingId: string | null;
-  isPaper: boolean;
   onBoardSourceCounts: Map<string, number>;
   handleCardMouseDown: (e: ReactMouseEvent, kind: "node" | "note", id: string) => void;
   hoverTimerRef: RefObject<ReturnType<typeof setTimeout> | null>;
@@ -59,7 +58,6 @@ export function BoardCard({
   spotlightMatchIds,
   branchLineage,
   draggingId,
-  isPaper,
   onBoardSourceCounts,
   handleCardMouseDown,
   hoverTimerRef,
@@ -100,12 +98,13 @@ export function BoardCard({
   const isDraggingThis = draggingId === node.id;
   const isPillNode =
     node.type === 'source' || node.type === 'entity';
+  // Matrix column heads and the short record rows of Matrix and Timeline.
+  const isVerticalName = node.type === 'entity' && node.width < 80;
+  const isCompactRecord = node.type === 'record' && node.height < 60;
 
-  const cardBase = isPaper
-    ? 'border-stone-300 bg-white text-zinc-900 shadow-sm hover:border-amberlink/70'
-    : 'border-hairline bg-slatecard text-zinc-100 shadow-sm hover:border-amberlink/60';
+  const cardBase = 'border-card-line bg-card text-ink-900 hover:border-card-hover';
 
-  const subMuted = isPaper ? 'text-zinc-500' : 'text-zinc-400';
+  const subMuted = 'text-ink-500';
 
   const onBoardForSource =
     node.type === 'source'
@@ -185,20 +184,26 @@ export function BoardCard({
           : undefined,
       }}
       className={`group animate-card-drop absolute z-10 cursor-pointer border [contain:layout_style] ${
-        isPillNode ? 'rounded-xl px-3 py-2' : 'rounded-xl p-2.5'
+        isVerticalName
+          ? 'rounded-lg px-1 py-2'
+          : isPillNode
+            ? 'rounded-xl px-3 py-2'
+            : isCompactRecord
+              ? 'rounded-xl px-2.5 py-1.5'
+              : 'rounded-xl p-2.5'
       } ${
         isDraggingThis
-          ? 'z-30 shadow-2xl ring-2 ring-amberlink/50'
+          ? 'z-30 shadow-lg ring-1 ring-ink-950/20'
           : draggingId === null
             ? 'transition-[opacity,box-shadow,border-color] duration-200'
             : ''
       } ${cardBase} ${
         isIsolatedRoot
-          ? 'ring-2 ring-tealrecord border-tealrecord'
+          ? 'ring-2 ring-offset-2 ring-offset-white ring-accent border-accent'
           : isSelected
-            ? 'ring-2 ring-amberlink border-amberlink'
+            ? 'ring-2 ring-accent border-accent'
             : isLinkSrc
-              ? 'ring-2 ring-tealrecord border-tealrecord border-dashed'
+              ? 'ring-2 ring-accent border-accent border-dashed'
               : ''
       } ${
         dimmed
@@ -218,10 +223,18 @@ export function BoardCard({
 
       {/* INQUIRY CARD */}
       {node.type === 'inquiry' && (
+        <span
+          title={`Hop ${node.clusterIndex + 1}`}
+          className="absolute -left-3 -top-3 flex h-6 w-6 items-center justify-center rounded-full bg-ink-950 font-mono text-[11px] font-semibold text-ink-50 shadow-sm ring-2 ring-white"
+        >
+          {node.clusterIndex + 1}
+        </span>
+      )}
+      {node.type === 'inquiry' && (
         <div className="pl-2 flex flex-col justify-between gap-1">
           <div className="flex items-center justify-between gap-2">
-            <span className="rounded bg-amberlink/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amberlink">
-              INQUIRY #{String(node.clusterIndex + 1).padStart(2, '0')}
+            <span className="rounded bg-tier-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-tier-primary">
+              INQUIRY
             </span>
             <div className="flex items-center gap-1">
               <button
@@ -231,7 +244,7 @@ export function BoardCard({
                   e.stopPropagation();
                   handleCustomBranchFromNode(node);
                 }}
-                className="inline-flex items-center gap-1 rounded border border-tealrecord/40 px-1.5 py-0.5 font-mono text-[10px] text-tealrecord hover:bg-tealrecord/15"
+                className="inline-flex items-center gap-1 rounded border border-card-line px-1.5 py-0.5 font-mono text-[10px] text-ink-600 hover:border-ink-400 hover:text-ink-950"
               >
                 <GitBranch className="h-2.5 w-2.5" />
                 Branch
@@ -243,7 +256,7 @@ export function BoardCard({
                   setSelectedNodeId(node.id);
                   openDossier('brief');
                 }}
-                className="rounded border border-amberlink/40 px-1.5 py-0.5 font-mono text-[10px] text-amberlink hover:bg-amberlink/15"
+                className="rounded border border-card-line px-1.5 py-0.5 font-mono text-[10px] text-ink-600 hover:border-ink-400 hover:text-ink-950"
               >
                 Brief
               </button>
@@ -290,7 +303,7 @@ export function BoardCard({
                       return next;
                     });
                   }}
-                  className="rounded-full border border-hairline bg-obsidian px-1.5 py-0.5 font-mono text-[9px] font-semibold text-zinc-300 hover:border-amberlink/60 hover:text-amberlink"
+                  className="rounded-full border border-card-line bg-ink-100 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-ink-600 hover:border-ink-400 hover:text-ink-950"
                 >
                   −
                 </button>
@@ -307,7 +320,7 @@ export function BoardCard({
                         return next;
                       });
                     }}
-                    className="rounded-full border border-amberlink/40 bg-amberlink/10 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-amberlink hover:bg-amberlink/25"
+                    className="rounded-full border border-ink-500 bg-card px-1.5 py-0.5 font-mono text-[9px] font-semibold text-ink-900 hover:bg-ink-100"
                   >
                     +{hiddenForSource}
                   </button>
@@ -328,7 +341,7 @@ export function BoardCard({
                   return next;
                 });
               }}
-              className={`rounded-lg p-1 hover:bg-amberlink/15 ${subMuted}`}
+              className={`rounded-lg p-1 hover:bg-ink-100 ${subMuted}`}
             >
               {collapsedSources.has(node.id) ? (
                 <ChevronRight className="h-3.5 w-3.5" />
@@ -340,8 +353,26 @@ export function BoardCard({
         </div>
       )}
 
+      {isVerticalName && node.entity && (
+        <div
+          title={`${node.entity.name} · ${node.sublabel ?? ''}`}
+          className="flex flex-col items-center gap-1.5"
+        >
+          <span
+            style={{ backgroundColor: node.color }}
+            className="h-2 w-2 shrink-0 rounded-full"
+          />
+          <span
+            style={{ writingMode: 'vertical-rl' }}
+            className="max-h-[120px] rotate-180 overflow-hidden text-ellipsis whitespace-nowrap text-[11px] font-semibold leading-none"
+          >
+            {node.entity.name}
+          </span>
+        </div>
+      )}
+
       {/* BRIDGE ENTITY PILL */}
-      {node.type === 'entity' && node.entity && (
+      {node.type === 'entity' && node.entity && !isVerticalName && (
         <div className="flex items-center justify-between gap-1.5">
           <div className="flex min-w-0 items-center gap-2">
             <span
@@ -352,8 +383,12 @@ export function BoardCard({
               <p className="truncate text-[11px] font-semibold leading-tight">
                 {node.entity.name}
               </p>
-              <p className={`truncate font-mono text-[9px] leading-tight ${subMuted}`}>
-                {node.entity.sourceCount} src · {node.entity.recordIds.length} rec
+              <p
+                title={node.sublabel}
+                className={`truncate font-mono text-[9px] leading-tight ${subMuted}`}
+              >
+                {node.sublabel ??
+                  `${node.entity.sourceCount} src · ${node.entity.recordIds.length} rec`}
               </p>
             </div>
           </div>
@@ -365,7 +400,7 @@ export function BoardCard({
                 e.stopPropagation();
                 handleBranchFromNode(node);
               }}
-              className="inline-flex items-center rounded-lg bg-tealrecord/15 p-1 text-tealrecord hover:bg-tealrecord/25"
+              className="inline-flex items-center rounded-lg bg-ink-100 p-1 text-ink-600 hover:bg-ink-200 hover:text-ink-950"
             >
               <GitBranch className="h-3 w-3" />
             </button>
@@ -377,8 +412,8 @@ export function BoardCard({
               }
               className={`rounded-lg p-1 ${
                 pinnedIds.has(node.entity.id)
-                  ? 'text-amberlink'
-                  : `${subMuted} hover:text-amberlink`
+                  ? 'text-signal'
+                  : `${subMuted} hover:text-ink-950`
               }`}
             >
               <Bookmark className="h-3 w-3" />
@@ -387,12 +422,46 @@ export function BoardCard({
         </div>
       )}
 
+      {isCompactRecord && node.record && (
+        <div className="flex min-w-0 flex-col gap-0.5 pl-2">
+          <p title={node.record.title} className="truncate text-[11px] font-semibold leading-snug">
+            {node.record.title}
+          </p>
+          <div className="flex items-center justify-between gap-1.5">
+            <span
+              title={node.sublabel}
+              className={`truncate font-mono text-[9px] ${subMuted}`}
+            >
+              [{node.recordIndex}] {node.sublabel}
+            </span>
+            <span className="flex shrink-0 items-center gap-1">
+              {node.hopIndexes && node.hopIndexes.length > 1 && (
+                <span
+                  title={`Found in hops ${node.hopIndexes.map((h) => h + 1).join(', ')}`}
+                  className="rounded bg-ink-100 px-1 font-mono text-[9px] font-semibold text-ink-600"
+                >
+                  H{node.hopIndexes.map((h) => h + 1).join('·')}
+                </span>
+              )}
+              <a
+                href={sanitizeExternalUrl(node.record.url) || '#'}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-mono text-[10px] text-ink-600 hover:text-ink-950"
+              >
+                ↗
+              </a>
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* EVIDENCE RECORD CARD */}
-      {node.type === 'record' && node.record && (
+      {node.type === 'record' && node.record && !isCompactRecord && (
         <div className="pl-2 flex flex-col justify-between gap-1.5">
           <div className="flex items-center justify-between gap-1.5">
             <div className="flex items-center gap-1 min-w-0">
-              <span className="rounded bg-amberlink/15 px-1 font-mono text-[10px] font-semibold text-amberlink">
+              <span className="rounded bg-ink-100 px-1 font-mono text-[10px] font-semibold text-ink-600">
                 [{node.recordIndex}]
               </span>
               <span
@@ -417,7 +486,7 @@ export function BoardCard({
               href={sanitizeExternalUrl(node.record.url) || '#'}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-0.5 font-mono text-[10px] text-amberlink hover:underline"
+              className="inline-flex items-center gap-0.5 font-mono text-[10px] text-ink-600 underline-offset-2 hover:text-ink-950 hover:underline"
             >
               Open ↗
             </a>
@@ -435,7 +504,7 @@ export function BoardCard({
                   e.stopPropagation();
                   handleBranchFromNode(node);
                 }}
-                className="inline-flex items-center gap-0.5 rounded px-1 py-0.5 font-mono text-[10px] text-tealrecord hover:bg-tealrecord/15"
+                className="inline-flex items-center gap-0.5 rounded px-1 py-0.5 font-mono text-[10px] text-ink-600 hover:bg-ink-100 hover:text-ink-950"
               >
                 <GitBranch className="h-3 w-3" />
               </button>
@@ -447,8 +516,8 @@ export function BoardCard({
                 }
                 className={`rounded p-0.5 ${
                   pinnedIds.has(node.record.id)
-                    ? 'text-amberlink'
-                    : `${subMuted} hover:text-amberlink`
+                    ? 'text-signal'
+                    : `${subMuted} hover:text-ink-950`
                 }`}
               >
                 <Bookmark className="h-3 w-3" />
@@ -459,10 +528,10 @@ export function BoardCard({
                 onClick={() =>
                   void handleCopyCitation(node.record!)
                 }
-                className={`rounded p-0.5 ${subMuted} hover:text-tealrecord`}
+                className={`rounded p-0.5 ${subMuted} hover:text-ink-950`}
               >
                 {copiedId === node.record.id ? (
-                  <Check className="h-3 w-3 text-tealrecord" />
+                  <Check className="h-3 w-3 text-ok" />
                 ) : (
                   <Copy className="h-3 w-3" />
                 )}
@@ -473,7 +542,7 @@ export function BoardCard({
                   setSelectedNodeId(node.id);
                   openDossier('card');
                 }}
-                className={`rounded px-1 font-mono text-[10px] ${subMuted} hover:text-amberlink`}
+                className={`rounded px-1 font-mono text-[10px] ${subMuted} hover:text-ink-950`}
               >
                 Details
               </button>

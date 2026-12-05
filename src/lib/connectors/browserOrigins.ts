@@ -1,6 +1,5 @@
 // Hosts the browser may call directly (CORS-open, no key). next.config.ts builds
-// the CSP connect-src from this list, and the relay transport fetches these
-// directly instead of queueing them behind the relay.
+// the CSP connect-src from this list.
 export const BROWSER_DIRECT_ORIGINS = [
   'https://en.wikipedia.org',
   'https://en.wikisource.org',
@@ -22,7 +21,3 @@ export const BROWSER_DIRECT_ORIGINS = [
   'https://dev.to',
   'https://api.fxtwitter.com',
 ] as const;
-
-// The optional local relay (src/lib/relay.ts). Must match PORT in
-// public/relay/kestrel-relay.mjs; the CSP allows it via next.config.ts.
-export const RELAY_ORIGIN = 'http://127.0.0.1:47823';

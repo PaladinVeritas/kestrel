@@ -3,17 +3,18 @@
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import { BookOpen, FileSearch, Loader2, Menu, Network } from 'lucide-react';
 import { InvestigationResponse, SearchLens, TrailStep, WorkspaceModeId } from '@/types/search';
-import { WORKSPACE_MODE_ORDER, WORKSPACE_MODES } from '@/lib/modes';
+import { WORKSPACE_MODES } from '@/lib/modes';
 import Link from 'next/link';
 import type { ModalTab } from './KeysSupportModal';
+import type { RailCategory } from './ControlRail';
 import type { OsintTarget } from '@/lib/osintDetect';
 import { OSINT_KIND_LABEL, OsintTargetIcon } from './OsintTargetIcon';
 
 export interface BoardTopBarProps {
   isHeroState: boolean;
   setMobileRailOpen: Dispatch<SetStateAction<boolean>>;
-  isPaper: boolean;
   handleReturnHome: () => void;
+  openRail: (category: RailCategory, pin?: boolean) => void;
   executeSearchBoard: (queryText: string, chosenLens?: SearchLens, options?: { mode?: "branch" | "new" | undefined; parentStepId?: string | undefined; spawnedFromNodeId?: string | undefined; spawnedFromLabel?: string | undefined; trailLabel?: string | undefined; } | undefined) => Promise<void>;
   prompt: string;
   lens: SearchLens;
@@ -39,8 +40,8 @@ export interface BoardTopBarProps {
 export function BoardTopBar({
   isHeroState,
   setMobileRailOpen,
-  isPaper,
   handleReturnHome,
+  openRail,
   executeSearchBoard,
   prompt,
   lens,
@@ -74,11 +75,7 @@ export function BoardTopBar({
             type="button"
             onClick={() => setMobileRailOpen(true)}
             aria-label="Open Command Rail"
-            className={`pointer-events-auto inline-flex h-9 w-9 items-center justify-center rounded-xl border shadow-lg md:hidden ${
-              isPaper
-                ? 'border-stone-300 bg-white text-zinc-800'
-                : 'border-hairline bg-slatecard text-zinc-200'
-            }`}
+            className={`pointer-events-auto inline-flex h-9 w-9 items-center justify-center rounded-xl border shadow-lg md:hidden border-ink-line bg-ink-900 text-ink-200`}
           >
             <Menu className="h-4 w-4" />
           </button>
@@ -89,18 +86,14 @@ export function BoardTopBar({
             title={
               isHeroState
                 ? 'Kestrel — Investigative Whiteboard'
-                : 'Return to Home'
+                : 'Clear board and return home (asks first)'
             }
-            className={`pointer-events-auto flex items-center gap-2 rounded-xl border px-2.5 py-1.5 shadow-sm md:backdrop-blur-md transition ${
-              isPaper
-                ? 'border-stone-300 bg-white md:bg-white/95 text-zinc-900 hover:border-amberlink'
-                : 'border-hairline bg-slatecard md:border-hairline/90 md:bg-slatecard/90 text-zinc-100 hover:border-amberlink/50'
-            }`}
+            className={`pointer-events-auto flex items-center gap-2 rounded-xl border px-2.5 py-1.5 shadow-sm transition border-ink-line bg-ink-900 text-ink-100 hover:border-ink-50/50 md:hidden`}
           >
             <img
               src="/brand/kestrel-mark-128.png"
               alt="Kestrel"
-              className="h-6 w-6 rounded-md border border-amberlink/45 bg-obsidian object-cover"
+              className="h-6 w-6 rounded-md border border-ink-50/45 bg-ink-950 object-cover"
             />
             <span className="font-mono text-[11px] font-bold tracking-wider">
               KESTREL
@@ -114,13 +107,9 @@ export function BoardTopBar({
                 e.preventDefault();
                 void executeSearchBoard(prompt, lens);
               }}
-              className={`pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-xl border p-1 shadow-md backdrop-blur-md sm:flex-nowrap ${
-                isPaper
-                  ? 'border-stone-300 bg-white/95 text-zinc-900'
-                  : 'border-hairline/90 bg-slatecard/90 text-zinc-100'
-              }`}
+              className={`pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-xl border p-1 shadow-md backdrop-blur-md sm:flex-nowrap border-ink-line/90 bg-ink-900/90 text-ink-100`}
             >
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl text-amberlink">
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl text-ink-50">
                 {loading ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
@@ -134,11 +123,7 @@ export function BoardTopBar({
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
                 placeholder="Search org, @handle, domain, or topic... (/)"
-                className={`min-w-[140px] w-44 sm:w-56 lg:w-64 bg-transparent px-1 py-1 text-xs focus:outline-none ${
-                  isPaper
-                    ? 'text-zinc-900 placeholder:text-zinc-500'
-                    : 'text-zinc-100 placeholder:text-zinc-500'
-                }`}
+                className={`min-w-[140px] w-44 sm:w-56 lg:w-64 bg-transparent px-1 py-1 text-xs focus:outline-none text-ink-100 placeholder:text-ink-500`}
               />
 
               {detectedOsintTarget && (
@@ -154,10 +139,8 @@ export function BoardTopBar({
                   }
                   className={`hidden md:inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[10px] transition ${
                     lens === 'osint'
-                      ? 'border-tealrecord/50 bg-tealrecord/15 text-tealrecord'
-                      : isPaper
-                        ? 'border-teal-600/35 bg-teal-50 text-teal-800 hover:bg-teal-100'
-                        : 'border-tealrecord/35 bg-tealrecord/10 text-tealrecord/90 hover:bg-tealrecord/20'
+                      ? 'border-ink-200/50 bg-ink-200/15 text-ink-200'
+                      : 'border-ink-200/35 bg-ink-200/10 text-ink-200/90 hover:bg-ink-200/20'
                   }`}
                 >
                   <OsintTargetIcon
@@ -171,23 +154,15 @@ export function BoardTopBar({
               )}
 
               <div
-                className={`inline-flex rounded-lg border p-0.5 font-mono text-[10px] ${
-                  isPaper
-                    ? 'border-stone-300 bg-stone-100'
-                    : 'border-hairline bg-obsidian/90'
-                }`}
+                className={`inline-flex rounded-lg border p-0.5 font-mono text-[10px] border-ink-line bg-ink-950/90`}
               >
                 <button
                   type="button"
                   onClick={() => setBranchMode('branch')}
                   className={`rounded px-1.5 py-0.5 transition ${
                     branchMode === 'branch'
-                      ? isPaper
-                        ? 'bg-amber-500/20 text-amber-900 font-semibold'
-                        : 'bg-amberlink/20 text-amber-200 font-semibold'
-                      : isPaper
-                      ? 'text-zinc-500 hover:text-zinc-900'
-                      : 'text-zinc-400 hover:text-zinc-200'
+                      ? 'bg-accent/15 text-accent font-semibold'
+                      : 'text-ink-400 hover:text-ink-200'
                   }`}
                 >
                   +Branch
@@ -197,41 +172,28 @@ export function BoardTopBar({
                   onClick={() => setBranchMode('new')}
                   className={`rounded px-1.5 py-0.5 transition ${
                     branchMode === 'new'
-                      ? isPaper
-                        ? 'bg-amber-500/20 text-amber-900 font-semibold'
-                        : 'bg-amberlink/20 text-amber-200 font-semibold'
-                      : isPaper
-                      ? 'text-zinc-500 hover:text-zinc-900'
-                      : 'text-zinc-400 hover:text-zinc-200'
+                      ? 'bg-accent/15 text-accent font-semibold'
+                      : 'text-ink-400 hover:text-ink-200'
                   }`}
                 >
                   New
                 </button>
               </div>
 
-              <select
-                value={workspaceMode}
-                onChange={(e) =>
-                  handleSelectWorkspaceMode(e.target.value as WorkspaceModeId)
-                }
-                aria-label="Workspace Mode"
-                className={`hidden md:block rounded-lg border px-2 py-1 text-[11px] font-medium outline-none focus:border-amberlink ${
-                  isPaper
-                    ? 'border-stone-300 bg-stone-100 text-zinc-800'
-                    : 'border-hairline bg-obsidian/90 text-amber-200'
-                }`}
+              <button
+                type="button"
+                data-rail-trigger="true"
+                onClick={() => openRail('sources')}
+                title="Search mode: change it in Sources & Modes"
+                className={`hidden md:block rounded-lg border px-2 py-1 text-[11px] font-medium transition hover:border-ink-50 border-ink-line bg-ink-950/90 text-ink-50`}
               >
-                {WORKSPACE_MODE_ORDER.map((mid) => (
-                  <option key={mid} value={mid}>
-                    {WORKSPACE_MODES[mid].shortLabel}
-                  </option>
-                ))}
-              </select>
+                {WORKSPACE_MODES[workspaceMode].shortLabel}
+              </button>
 
               <button
                 type="submit"
                 disabled={loading || !prompt.trim()}
-                className="inline-flex items-center gap-1 rounded-lg bg-amberlink px-2.5 py-1.5 text-[11px] font-semibold text-obsidian transition hover:bg-amber-400 disabled:opacity-50"
+                className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-tier-primary-dark to-ok-dark px-2.5 py-1.5 text-[11px] font-semibold text-ink-950 transition hover:brightness-110 disabled:opacity-40"
               >
                 <FileSearch className="h-3 w-3" />
                 {loading
@@ -253,18 +215,16 @@ export function BoardTopBar({
               title="Open Briefings, All Evidence & Deep Vaults (B)"
               className={`hidden md:inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs shadow-sm transition ${
                 dossierOpen || briefUnread
-                  ? 'border-amberlink/70 bg-slatecard text-amber-200'
-                  : isPaper
-                  ? 'border-stone-300 bg-white text-zinc-800 hover:border-amberlink'
-                  : 'border-hairline bg-slatecard text-zinc-100 hover:border-amberlink/60'
+                  ? 'border-accent/60 bg-ink-900 text-ink-50'
+                  : 'border-ink-line bg-ink-900 text-ink-100 hover:border-ink-50/60'
               }`}
             >
-              <BookOpen className="h-3.5 w-3.5 text-amberlink" />
+              <BookOpen className="h-3.5 w-3.5 text-ink-50" />
               <span className="font-semibold">
                 Brief · {activeResponse.records.length}
               </span>
               {activeStep && synthesizingStepIds.has(activeStep.id) ? (
-                <span className="inline-flex items-center gap-1 rounded-full bg-amberlink/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-amber-200 animate-pulse">
+                <span className="inline-flex items-center gap-1 rounded-full bg-ink-50/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-ink-50 animate-pulse">
                   Drafting…
                 </span>
               ) : (
@@ -272,63 +232,43 @@ export function BoardTopBar({
                   <span
                     title={aiReady ? 'AI Ready' : 'Deterministic Engine'}
                     className={`h-2 w-2 rounded-full ${
-                      aiReady ? 'bg-tealrecord' : 'bg-zinc-500'
+                      aiReady ? 'bg-ok-dark' : 'bg-ink-500'
                     }`}
                   />
                 )
               )}
               {briefUnread && !dossierOpen && (
-                <span className="h-2 w-2 rounded-full bg-amberlink animate-pulse" />
+                <span className="h-2 w-2 rounded-full bg-accent animate-pulse" />
               )}
             </button>
           )}
 
           {/* Compact Guide, Support & Engine Pills on Hero */}
           {isHeroState && settingsLoaded && (
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center divide-x divide-ink-line overflow-hidden rounded-xl border border-ink-line bg-ink-900/80 font-mono text-[11px] text-ink-400 md:backdrop-blur-md">
               <Link
                 href="/"
                 title="Welcome Guide & 40s Feature Tour"
-                className={`hidden sm:inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs shadow-sm md:backdrop-blur-md transition ${
-                  isPaper
-                    ? 'border-stone-300 bg-white text-zinc-700 hover:border-amberlink'
-                    : 'border-hairline bg-slatecard md:bg-slatecard/90 text-zinc-300 hover:border-amberlink/50 hover:text-zinc-100'
-                }`}
+                className="hidden px-3 py-1.5 transition hover:bg-ink-850 hover:text-ink-100 sm:inline-flex"
               >
-                <span className="font-mono text-[11px]">Guide</span>
+                Guide
               </Link>
               <button
                 type="button"
                 onClick={() => openKeysOrSupport('support')}
                 title="Support Kestrel"
-                className={`inline-flex items-center gap-1 rounded-xl border px-2 py-1 text-[10px] sm:gap-1.5 sm:px-2.5 sm:py-1.5 sm:text-xs shadow-sm md:backdrop-blur-md transition ${
-                  isPaper
-                    ? 'border-stone-300 bg-white text-zinc-700 hover:border-amberlink'
-                    : 'border-hairline bg-slatecard md:bg-slatecard/90 text-zinc-300 hover:border-amberlink/60 hover:text-amber-200'
-                }`}
+                className="px-3 py-1.5 transition hover:bg-ink-850 hover:text-ink-100"
               >
-                <span className="font-mono text-[10px] sm:text-[11px] font-medium">
-                  Support
-                </span>
+                Support
               </button>
               <button
                 type="button"
                 onClick={() => openKeysOrSupport('byok')}
-                title="Connect your own BYOK AI or Search API keys"
-                className={`inline-flex items-center gap-1 rounded-xl border px-2 py-1 text-[10px] sm:gap-1.5 sm:px-2.5 sm:py-1.5 sm:text-xs shadow-sm md:backdrop-blur-md transition ${
-                  isPaper
-                    ? 'border-stone-300 bg-white text-zinc-700 hover:border-amberlink'
-                    : 'border-hairline bg-slatecard md:bg-slatecard/90 text-zinc-200 hover:border-amberlink/50'
-                }`}
+                title={aiReady ? 'AI ready: your own keys are connected' : 'Connect your own BYOK AI or Search API keys'}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 transition hover:bg-ink-850 hover:text-ink-100"
               >
-                <span
-                  className={`h-2 w-2 rounded-full ${
-                    aiReady ? 'bg-tealrecord' : 'bg-zinc-500'
-                  }`}
-                />
-                <span className="font-mono text-[10px] sm:text-[11px]">
-                  {aiReady ? 'AI Ready' : 'API Keys'}
-                </span>
+                <span className={`h-1.5 w-1.5 rounded-full ${aiReady ? 'bg-ok-dark' : 'bg-ink-500'}`} />
+                {aiReady ? 'AI' : 'Keys'}
               </button>
             </div>
           )}

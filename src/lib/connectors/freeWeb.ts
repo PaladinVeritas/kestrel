@@ -4,7 +4,6 @@ import {
   detectOsintTarget,
   extractLinkedSocialUrls,
   extractRealNameAliasFromTitle,
-  foldDiacritics,
   isTwoWordEntityQuery,
 } from '@/lib/osintDetect';
 import { parseQueryOperators } from '@/lib/queryOperators';
@@ -182,7 +181,8 @@ async function executeProviderSearch(
       }>;
       unresponsive_engines?: unknown;
     }>(
-      `${base}/search?q=${encodeURIComponent(query)}&format=json`,
+      // language=all: never let an instance's default language hide regional pages.
+      `${base}/search?q=${encodeURIComponent(query)}&format=json&language=all`,
       {},
       timeoutMs,
       ctx?.signal,
@@ -428,39 +428,30 @@ async function runParallelWebPasses(
   return combined;
 }
 
+  // Pass-through: the main web search always sends the prompt as typed (quotes,
+  // site: and -term included). Social/portfolio dorks only run alongside it.
+  const webQuery = (rawPrompt || clean).replace(/^(?:person|people):\s*/i, '').trim();
   const unquotedClean =
     ops.cleanedPrompt.replace(/"/g, ' ').replace(/\s+/g, ' ').trim() || clean;
   const isTwoWord = !target && isTwoWordEntityQuery(rawPrompt || clean);
-  const hasDiacritics =
-    foldDiacritics(unquotedClean).toLowerCase() !== unquotedClean.toLowerCase();
+  const isPersonLike =
+    target?.kind === 'person' || (lens === 'osint' && isTwoWord);
+  const nameClause = isPersonLike
+    ? buildNameOrClause(target?.kind === 'person' ? target.value : unquotedClean)
+    : '';
+  const handleClause =
+    target?.kind === 'handle'
+      ? buildHandleWebClause(target.value, target.platformHint)
+      : '';
 
   // Never fire parallel multi-pass bursts at SearXNG: SearXNG already fans out to upstream
   // engines per request, so parallel calls from one IP trigger immediate upstream CAPTCHA/429s.
-  const isPersonMultiPass =
-    provider !== 'searxng' &&
-    (target?.kind === 'person' || (lens === 'osint' && isTwoWord)) &&
-    (lens === 'osint' || lens === 'all');
-  const isHandleMultiPass =
-    provider !== 'searxng' &&
-    target?.kind === 'handle' &&
-    (lens === 'osint' || lens === 'all');
-
+  const isDorkLens = lens === 'osint' || lens === 'all';
   let rawItems: RawWebItem[] = [];
 
-  if (isPersonMultiPass) {
-    const entityValue = target?.kind === 'person' ? target.value : unquotedClean;
-    const nameClause = buildNameOrClause(entityValue);
-    const ctxStr =
-      target?.kind === 'person'
-        ? (target.contextTerms ?? []).slice(0, 3).join(' ')
-        : '';
-
+  if (provider !== 'searxng' && isDorkLens && nameClause) {
     const passes: Array<{ name: string; q: string; limit: number }> = [
-      {
-        name: 'web',
-        q: `${nameClause}${ctxStr ? ` ${ctxStr}` : ''}${suffix}`,
-        limit: 10,
-      },
+      { name: 'web', q: webQuery, limit: 10 },
       {
         name: 'social',
         q: config.deepSocialDork
@@ -479,15 +470,9 @@ async function runParallelWebPasses(
     }
 
     rawItems = (await runParallelWebPasses(passes, config, ctx)).slice(0, 22);
-  } else if (isHandleMultiPass && target) {
-    const handleClause = buildHandleWebClause(target.value, target.platformHint);
-    const ctxStr = (target.contextTerms ?? []).slice(0, 2).join(' ');
+  } else if (provider !== 'searxng' && isDorkLens && handleClause) {
     const passes: Array<{ name: string; q: string; limit: number }> = [
-      {
-        name: 'web',
-        q: `${handleClause}${ctxStr ? ` ${ctxStr}` : ''}${suffix}`,
-        limit: 10,
-      },
+      { name: 'web', q: webQuery, limit: 10 },
       {
         name: 'social',
         q: `${handleClause} (site:instagram.com OR site:facebook.com OR site:tiktok.com OR site:x.com OR site:youtube.com OR site:linkedin.com OR site:flickr.com OR site:behance.net OR site:linktr.ee)${suffix}`,
@@ -496,113 +481,41 @@ async function runParallelWebPasses(
     ];
     rawItems = (await runParallelWebPasses(passes, config, ctx)).slice(0, 22);
   } else {
-    const singleLimit = provider === 'searxng' ? 24 : 10;
-    const mergeSequentialItems = (incoming: RawWebItem[], passName?: string) => {
-      const seenUrls = new Set(rawItems.map((it) => normalizeUrlKey(it.url)));
-      for (const item of incoming) {
-        const key = normalizeUrlKey(item.url);
-        if (seenUrls.has(key)) continue;
-        seenUrls.add(key);
-        rawItems.push(passName ? { ...item, passName } : item);
-      }
-    };
+    // SearXNG merges several engines into ~30-60 results; keep them all.
+    const singleLimit = provider === 'searxng' ? 60 : 10;
+    rawItems = await executeProviderSearch(webQuery, config, singleLimit, ctx);
 
-    // Thorough-mode top-up when a person/handle sweep came back thin. Runs
+    // Thorough-mode social top-up for a thin person/handle sweep. Runs
     // sequentially (never a parallel burst, which SearXNG rate-limits).
-    const runSocialTopUp = async (clause: string) => {
-      if (ctx?.signal?.aborted) return;
-      await new Promise((r) => setTimeout(r, 150));
-      if (ctx?.signal?.aborted) return;
-      try {
-        const socialPass = await executeProviderSearch(
-          `${clause} (site:facebook.com OR site:instagram.com OR site:linkedin.com OR site:youtube.com OR site:x.com OR site:tiktok.com)${suffix}`,
-          config,
-          singleLimit,
-          ctx,
-        );
-        mergeSequentialItems(socialPass, 'social');
-      } catch {
-        // Keep existing hits
-      }
-    };
-
+    const dorkClause = nameClause || handleClause;
     if (
       provider === 'searxng' &&
-      (target?.kind === 'person' || (isTwoWord && hasDiacritics))
+      ctx?.thorough &&
+      dorkClause &&
+      (lens === 'osint' || target?.kind === 'handle') &&
+      rawItems.length < 8 &&
+      !ctx.signal?.aborted
     ) {
-      const entityValue = target?.kind === 'person' ? target.value : unquotedClean;
-      const nameClause = buildNameOrClause(entityValue);
-      const ctxStr =
-        target?.kind === 'person'
-          ? (target.contextTerms ?? []).slice(0, 3).join(' ')
-          : '';
-      const primaryQuery = `${nameClause}${ctxStr ? ` ${ctxStr}` : ''}${suffix}`;
-      rawItems = await executeProviderSearch(
-        primaryQuery,
-        config,
-        singleLimit,
-        ctx,
-      );
-
-      // Single sequential broadening fallbacks (never parallel bursts on SearXNG)
-      if (ctxStr && rawItems.length < 3 && !ctx?.signal?.aborted) {
+      await new Promise((r) => setTimeout(r, 150));
+      if (!ctx.signal?.aborted) {
         try {
-          const fallbackItems = await executeProviderSearch(
-            `${nameClause}${suffix}`,
+          const socialPass = await executeProviderSearch(
+            `${dorkClause} (site:facebook.com OR site:instagram.com OR site:linkedin.com OR site:youtube.com OR site:x.com OR site:tiktok.com)${suffix}`,
             config,
             singleLimit,
             ctx,
           );
-          mergeSequentialItems(fallbackItems);
-        } catch {
-          // Keep primary hits if sequential fallback times out
-        }
-      }
-
-      if (
-        rawItems.length < 2 &&
-        nameClause.includes(' OR ') &&
-        !ctx?.signal?.aborted
-      ) {
-        try {
-          const simpleFallback = await executeProviderSearch(
-            `"${entityValue}"${suffix}`,
-            config,
-            singleLimit,
-            ctx,
-          );
-          mergeSequentialItems(simpleFallback);
+          const seenUrls = new Set(rawItems.map((it) => normalizeUrlKey(it.url)));
+          for (const item of socialPass) {
+            const key = normalizeUrlKey(item.url);
+            if (seenUrls.has(key)) continue;
+            seenUrls.add(key);
+            rawItems.push({ ...item, passName: 'social' });
+          }
         } catch {
           // Keep existing hits
         }
       }
-
-      if (ctx?.thorough && lens === 'osint' && rawItems.length < 8) {
-        await runSocialTopUp(nameClause);
-      }
-    } else if (target?.kind === 'handle') {
-      const handleClause = buildHandleWebClause(target.value, target.platformHint);
-      const ctxStr = (target.contextTerms ?? []).slice(0, 2).join(' ');
-      const handleQuery = `${handleClause}${ctxStr ? ` ${ctxStr}` : ''}${suffix}`;
-      rawItems = await executeProviderSearch(
-        handleQuery,
-        config,
-        singleLimit,
-        ctx,
-      );
-
-      if (provider === 'searxng' && ctx?.thorough && rawItems.length < 8) {
-        await runSocialTopUp(handleClause);
-      }
-    } else {
-      const generalQuery =
-        ops.hasOperators && rawPrompt?.trim() ? rawPrompt.trim() : clean;
-      rawItems = await executeProviderSearch(
-        generalQuery,
-        config,
-        singleLimit,
-        ctx,
-      );
     }
   }
 

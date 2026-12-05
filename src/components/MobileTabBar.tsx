@@ -8,7 +8,6 @@ export type MobileViewTab = 'brief' | 'evidence' | 'board' | 'vaults' | 'card';
 
 export interface MobileTabBarProps {
   activeResponse: InvestigationResponse;
-  isPaper: boolean;
   activeStep: TrailStep | null;
   synthesizingStepIds: Set<string>;
   mobileTab: MobileViewTab;
@@ -18,7 +17,6 @@ export interface MobileTabBarProps {
 
 export function MobileTabBar({
   activeResponse,
-  isPaper,
   activeStep,
   synthesizingStepIds,
   mobileTab,
@@ -30,11 +28,7 @@ export function MobileTabBar({
       {(
         <nav
           aria-label="Mobile Investigation Views"
-          className={`md:hidden fixed inset-x-0 bottom-0 z-30 grid h-16 grid-cols-4 border-t px-1.5 ${
-            isPaper
-              ? 'border-stone-300 bg-white text-zinc-700'
-              : 'border-hairline bg-slatecard text-zinc-400'
-          }`}
+          className={`md:hidden fixed inset-x-0 bottom-0 z-30 grid h-16 grid-cols-4 border-t px-1.5 border-ink-line bg-ink-900 text-ink-400`}
         >
           {(
             [
@@ -85,17 +79,13 @@ export function MobileTabBar({
                 className="relative flex items-center justify-center px-0.5 py-1.5 transition"
               >
                 {active && (
-                  <span className="absolute top-0 h-0.5 w-10 rounded-full bg-amberlink" />
+                  <span className="absolute top-0 h-0.5 w-10 rounded-full bg-ink-50" />
                 )}
                 <div
                   className={`flex w-full flex-col items-center justify-center gap-0.5 rounded-xl py-1 transition ${
                     active
-                      ? isPaper
-                        ? 'bg-stone-100 text-amber-800 font-semibold'
-                        : 'bg-obsidian text-amber-300 font-semibold'
-                      : isPaper
-                        ? 'text-zinc-600 hover:text-zinc-900'
-                        : 'text-zinc-400 hover:text-zinc-200'
+                      ? 'bg-ink-950 text-ink-50 font-semibold'
+                      : 'text-ink-400 hover:text-ink-200'
                   }`}
                 >
                   <div className="relative flex items-center gap-1">
@@ -104,12 +94,8 @@ export function MobileTabBar({
                       <span
                         className={`rounded-full px-1.5 py-0.5 font-mono text-[9px] ${
                           active
-                            ? isPaper
-                              ? 'bg-amber-200 text-amber-900'
-                              : 'bg-slatecard text-amber-300 border border-amberlink/40'
-                            : isPaper
-                              ? 'bg-stone-200 text-zinc-700'
-                              : 'bg-obsidian text-zinc-300'
+                            ? 'bg-ink-900 text-ink-50 border border-ink-50/40'
+                            : 'bg-ink-950 text-ink-300'
                         }`}
                       >
                         {tab.badge}

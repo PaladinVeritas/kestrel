@@ -89,8 +89,8 @@ export function WaybackCheckButton({
   };
 
   const buttonClass = compact
-    ? 'inline-flex items-center gap-1 rounded-md border border-hairline bg-obsidian px-2 py-1 text-xs text-zinc-400 transition hover:border-amberlink/50 hover:text-amber-200 disabled:opacity-60'
-    : 'inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-hairline bg-obsidian px-3 py-2 text-xs font-medium text-zinc-200 transition hover:border-amberlink/55 hover:text-amber-200 disabled:opacity-60';
+    ? 'inline-flex items-center gap-1 rounded-md border border-ink-line bg-ink-950 px-2 py-1 text-xs text-ink-400 transition hover:border-ink-50/50 hover:text-ink-50 disabled:opacity-60'
+    : 'inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-ink-line bg-ink-950 px-3 py-2 text-xs font-medium text-ink-200 transition hover:border-ink-50/55 hover:text-ink-50 disabled:opacity-60';
 
   const fallbackCalendar =
     result?.calendarUrl || `https://web.archive.org/web/*/${safeUrl}`;
@@ -105,9 +105,9 @@ export function WaybackCheckButton({
         className={buttonClass}
       >
         {loading ? (
-          <Loader2 className="h-3.5 w-3.5 animate-spin text-amberlink" />
+          <Loader2 className="h-3.5 w-3.5 animate-spin text-ink-50" />
         ) : (
-          <History className="h-3.5 w-3.5 text-amberlink" />
+          <History className="h-3.5 w-3.5 text-ink-50" />
         )}
         <span>
           {loading
@@ -123,23 +123,23 @@ export function WaybackCheckButton({
         {result &&
           !loading &&
           (expanded ? (
-            <ChevronUp className="h-3 w-3 text-zinc-500" />
+            <ChevronUp className="h-3 w-3 text-ink-500" />
           ) : (
-            <ChevronDown className="h-3 w-3 text-zinc-500" />
+            <ChevronDown className="h-3 w-3 text-ink-500" />
           ))}
       </button>
 
       {expanded && !compact && (
-        <div className="rounded-xl border border-hairline bg-obsidian p-3 text-xs space-y-2">
+        <div className="rounded-xl border border-ink-line bg-ink-950 p-3 text-xs space-y-2">
           {errorMsg ? (
-            <p className="text-[11px] text-amber-300">{errorMsg}</p>
+            <p className="text-[11px] text-ink-50">{errorMsg}</p>
           ) : result?.message ? (
-            <p className="text-[11px] text-zinc-400">{result.message}</p>
+            <p className="text-[11px] text-ink-400">{result.message}</p>
           ) : null}
 
           {result && result.snapshots.length > 0 ? (
             <div className="space-y-1.5">
-              <p className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+              <p className="font-mono text-[10px] uppercase tracking-wider text-ink-500">
                 Captured Snapshots
               </p>
               <div className="grid grid-cols-1 gap-1">
@@ -151,14 +151,14 @@ export function WaybackCheckButton({
                       href={snapHref}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="flex items-center justify-between rounded-lg border border-hairline bg-slatecard px-2.5 py-1.5 text-[11px] text-zinc-200 hover:border-amberlink/50 hover:text-amber-200"
+                      className="flex items-center justify-between rounded-lg border border-ink-line bg-ink-900 px-2.5 py-1.5 text-[11px] text-ink-200 hover:border-ink-50/50 hover:text-ink-50"
                     >
                       <span className="font-mono">
                         {snap.date || snap.timestamp}
                       </span>
-                      <span className="inline-flex items-center gap-1.5 text-[10px] text-zinc-400">
+                      <span className="inline-flex items-center gap-1.5 text-[10px] text-ink-400">
                         <span>{snap.mimeType}</span>
-                        <ArrowUpRight className="h-3 w-3 text-amberlink" />
+                        <ArrowUpRight className="h-3 w-3 text-ink-50" />
                       </span>
                     </a>
                   );
@@ -166,7 +166,7 @@ export function WaybackCheckButton({
               </div>
             </div>
           ) : !errorMsg && result ? (
-            <p className="text-[11px] text-zinc-400">
+            <p className="text-[11px] text-ink-400">
               No direct HTTP 200 snapshots returned by CDX for this exact URL.
             </p>
           ) : null}
@@ -175,7 +175,7 @@ export function WaybackCheckButton({
             href={sanitizeExternalUrl(fallbackCalendar) || '#'}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 text-[11px] font-medium text-amberlink hover:underline"
+            className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-50 hover:underline"
           >
             Open Wayback Calendar
             <ArrowUpRight className="h-3 w-3" />
@@ -184,11 +184,11 @@ export function WaybackCheckButton({
       )}
 
       {expanded && compact && (
-        <div className="w-full rounded-xl border border-hairline bg-obsidian p-2.5 text-left text-xs shadow-lg space-y-1.5">
+        <div className="w-full rounded-xl border border-ink-line bg-ink-950 p-2.5 text-left text-xs shadow-lg space-y-1.5">
           {errorMsg ? (
-            <p className="text-[11px] text-amber-300">{errorMsg}</p>
+            <p className="text-[11px] text-ink-50">{errorMsg}</p>
           ) : result?.message ? (
-            <p className="text-[11px] text-zinc-400">{result.message}</p>
+            <p className="text-[11px] text-ink-400">{result.message}</p>
           ) : null}
 
           {result && result.snapshots.length > 0 ? (
@@ -201,18 +201,18 @@ export function WaybackCheckButton({
                     href={snapHref}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex items-center justify-between rounded border border-hairline bg-slatecard px-2 py-1 text-[11px] text-zinc-200 hover:border-amberlink/50 hover:text-amber-200"
+                    className="flex items-center justify-between rounded border border-ink-line bg-ink-900 px-2 py-1 text-[11px] text-ink-200 hover:border-ink-50/50 hover:text-ink-50"
                   >
                     <span className="font-mono">
                       {snap.date || snap.timestamp}
                     </span>
-                    <ArrowUpRight className="h-3 w-3 text-amberlink" />
+                    <ArrowUpRight className="h-3 w-3 text-ink-50" />
                   </a>
                 );
               })}
             </div>
           ) : !errorMsg && result ? (
-            <p className="text-[11px] text-zinc-400">
+            <p className="text-[11px] text-ink-400">
               No CDX 200 captures for exact URL.
             </p>
           ) : null}
@@ -221,7 +221,7 @@ export function WaybackCheckButton({
             href={sanitizeExternalUrl(fallbackCalendar) || '#'}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 text-[11px] font-medium text-amberlink hover:underline"
+            className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-50 hover:underline"
           >
             Wayback Calendar
             <ArrowUpRight className="h-3 w-3" />

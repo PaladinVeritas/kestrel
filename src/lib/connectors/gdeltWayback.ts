@@ -4,16 +4,14 @@ import {
   WaybackSnapshot,
   WaybackUrlLookupResult,
 } from '@/types/search';
-import {
-  detectOsintTarget,
-  foldDiacritics,
-  isTwoWordEntityQuery,
-} from '@/lib/osintDetect';
+import { foldDiacritics } from '@/lib/osintDetect';
 import {
   cleanDateString,
+  composeAbortSignal,
   ConnectorRunContext,
   fetchJsonWithTimeout,
   resolveTimeoutMs,
+  upstreamFetch,
   stripHtml,
   truncateText,
 } from './http';
@@ -44,27 +42,12 @@ export async function searchGdelt(
   ctx?: ConnectorRunContext,
   rawPrompt?: string,
 ): Promise<SearchRecord[]> {
-  const target = detectOsintTarget(rawPrompt || query, { lens });
-  let clean = foldDiacritics(query)
+  // Pass-through apart from GDELT's own syntax limits: only plain ASCII words,
+  // quotes and hyphens are kept (existing behaviour, unverified against the API).
+  const clean = foldDiacritics(query)
     .replace(/[^\w\s"-]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-  if (
-    target?.kind === 'person' ||
-    (!target && isTwoWordEntityQuery(rawPrompt || query))
-  ) {
-    const baseEntity =
-      target?.kind === 'person'
-        ? target.asciiValue || target.value
-        : query.replace(/"/g, ' ');
-    const foldedPerson = foldDiacritics(baseEntity)
-      .replace(/[^\w\s-]/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-    if (foldedPerson) {
-      clean = `"${foldedPerson}"`;
-    }
-  }
   if (clean.length < 3) return [];
 
   const params = new URLSearchParams({
@@ -74,12 +57,27 @@ export async function searchGdelt(
     format: 'json',
   });
 
-  const data = await fetchJsonWithTimeout<GdeltResponse>(
-    `https://api.gdeltproject.org/api/v2/doc/doc?${params.toString()}`,
-    {},
-    resolveTimeoutMs(4200, ctx, 8000),
+  // GDELT measured ~12 s per answer and allows one request per 5 s; when it
+  // throttles it replies 200 with a plain-text notice instead of JSON.
+  const { signal, cleanup } = composeAbortSignal(
+    resolveTimeoutMs(12000, ctx, 20000),
     ctx?.signal,
   );
+  let data: GdeltResponse;
+  try {
+    const response = await upstreamFetch(
+      `https://api.gdeltproject.org/api/v2/doc/doc?${params.toString()}`,
+      { signal, cache: 'no-store' },
+    );
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const body = (await response.text()).trim();
+    if (!body.startsWith('{')) {
+      throw new Error('GDELT rate-limited (1 request / 5 s)');
+    }
+    data = JSON.parse(body) as GdeltResponse;
+  } finally {
+    cleanup();
+  }
 
   const articles = data?.articles ?? [];
   return articles

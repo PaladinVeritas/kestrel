@@ -93,7 +93,7 @@ export async function runFederatedSearch(options: {
     : osintTarget?.kind === 'handle'
       ? 6500
       : 5500;
-  const q = deriveSweepQueries(queryPlan, lens, osintTarget);
+  const q = deriveSweepQueries(queryPlan);
 
   const resolvedWebConfig: FreeWebConfig = freeWebConfig ?? {
     provider: 'tavily',

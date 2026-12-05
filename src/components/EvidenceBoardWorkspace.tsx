@@ -1,30 +1,25 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import {
   AppSettings,
   BoardDensityMode,
+  BoardEdgeKind,
   BoardLayoutMode,
   BoardManualLink,
   BoardNode,
   BoardNoteCard,
-  BoardSurfaceTheme,
   BridgeEntity,
   CaseFile,
   InvestigationResponse,
   SearchLens,
   SearchRecord,
-  SourceId,
   SourceTier,
   TrailStep,
   WorkspaceModeId,
 } from '@/types/search';
 import { DEFAULT_APP_SETTINGS } from '@/lib/sourcesMeta';
-import {
-  AI_PROVIDER_PRESETS,
-  detectProviderFromKeyPrefix,
-  normalizeAiProvider,
-} from '@/lib/aiProviders';
+import { normalizeAiProvider } from '@/lib/aiProviders';
 import {
   WORKSPACE_MODES,
   inferModeFromLens,
@@ -32,10 +27,11 @@ import {
 } from '@/lib/modes';
 import {
   clientHandledSourceIds,
-  relaySweepConfig,
   mergeClientAndServerInvestigation,
   runClientDirectConnectors,
 } from '@/lib/clientSearch';
+import { buildDeterministicQueryPlan } from '@/lib/queryPlan';
+import { buildDeepLinks } from '@/lib/deepLinks';
 import { buildBoardLayout } from '@/lib/board/boardLayout';
 import {
   collectDescendantStepIds,
@@ -44,8 +40,10 @@ import {
 import { deriveBranchQueryForNode } from '@/lib/board/branchQuery';
 import {
   buildConnectorPath,
+  buildSpinePath,
   CardRect,
   clamp,
+  computeConnectorRoutes,
 } from '@/lib/board/connectorPath';
 import {
   clampZoom,
@@ -71,12 +69,21 @@ import {
   saveBoardSnapshot,
   subscribeBoardSync,
 } from '@/lib/workspaceSync';
+import {
+  loadRecentPrompts,
+  loadSettings,
+  loadWorkspaceMode,
+  saveRecentPrompts,
+  saveSettings as persistSettings,
+  saveWorkspaceMode,
+} from '@/lib/workspacePrefs';
 import AmbientBackdrop from './AmbientBackdrop';
 import { ControlRail, RailCategory, RailTrigger } from './ControlRail';
 import { AnalystNoteCard, NOTE_SIZE } from './AnalystNoteCard';
 import { BoardCard } from './BoardCard';
 import { BoardConnectors } from './BoardConnectors';
 import { BoardDock, DockMenu } from './BoardDock';
+import { BoardToolPalette } from './BoardToolPalette';
 import { BoardTopBar } from './BoardTopBar';
 import { BoardZones } from './BoardZones';
 import { LinkModeBanner } from './LinkModeBanner';
@@ -89,17 +96,9 @@ import { MobileBoardControls } from './MobileBoardControls';
 import { MobileCardPreview } from './MobileCardPreview';
 import { MobileTabBar, MobileViewTab } from './MobileTabBar';
 import { DossierDrawer, DossierTab } from './DossierDrawer';
-import { TimelineBucket } from './TimelineStrip';
+import { useDossierFilters, useDossierPanel } from './useDossier';
 import { copyCitation } from '@/lib/citation';
-import { setUpstreamTransport } from '@/lib/connectors/http';
-import { probeRelay, RelayInfo, relayTransport } from '@/lib/relay';
 import { HealthStore, loadHealthStore, recordSweep } from '@/lib/sourceHealth';
-import { CustomSource, loadCustomSources, saveCustomSources } from '@/lib/customSources';
-
-const SETTINGS_STORAGE_KEY = 'darksearch_settings_v1';
-const HISTORY_STORAGE_KEY = 'darksearch_history_v1';
-const AMBIENT_STORAGE_KEY = 'darksearch_ambient_v1';
-const MODE_STORAGE_KEY = 'darksearch_workspace_mode_v1';
 
 type TouchSession =
   | {
@@ -146,6 +145,15 @@ type DragSession =
       startY: number;
       moved: boolean;
     };
+
+// Parent→child edges drawn as orthogonal elbows (Threads stacks use spines);
+// trail, cross-hop and record links stay curved so they read as lateral links.
+const TREE_EDGE_KINDS: ReadonlySet<BoardEdgeKind> = new Set<BoardEdgeKind>([
+  'inquiry_source',
+  'source_entity',
+  'source_record',
+  'entity_record',
+]);
 
 export function EvidenceBoardWorkspace() {
   const canvasHostRef = useRef<HTMLDivElement>(null);
@@ -196,8 +204,6 @@ export function EvidenceBoardWorkspace() {
   // Whiteboard Modes & Extras
   const [layoutMode, setLayoutMode] = useState<BoardLayoutMode>('flow');
   const [boardDensity, setBoardDensity] = useState<BoardDensityMode>('compact');
-  const [surfaceTheme, setSurfaceTheme] = useState<BoardSurfaceTheme>('dark');
-  const [ambientMotion, setAmbientMotion] = useState(true);
   const [dragOffsets, setDragOffsets] = useState<
     Record<string, { x: number; y: number }>
   >({});
@@ -219,20 +225,31 @@ export function EvidenceBoardWorkspace() {
   const [isMobileViewport, setIsMobileViewport] = useState(false);
   const [mobileTab, setMobileTab] = useState<MobileViewTab>('evidence');
 
-  const [dossierOpen, setDossierOpen] = useState(false);
-  const [dossierExpandedSplit, setDossierExpandedSplit] = useState(false);
-  const [dossierTab, setDossierTab] = useState<DossierTab>('brief');
-  const [briefUnread, setBriefUnread] = useState(false);
-  const [dossierSourceFilter, setDossierSourceFilter] = useState<
-    SourceId | 'all'
-  >('all');
-  const [dossierEntityFilter, setDossierEntityFilter] =
-    useState<BridgeEntity | null>(null);
-  const [dossierYearFilter, setDossierYearFilter] =
-    useState<TimelineBucket | null>(null);
-  const [highlightedRecordIndex, setHighlightedRecordIndex] = useState<
-    number | null
-  >(null);
+  const {
+    dossierOpen,
+    dossierTab,
+    setDossierTab,
+    dossierExpandedSplit,
+    toggleDossierExpandedSplit,
+    briefUnread,
+    setBriefUnread,
+    showDossier,
+    toggleDossierOpen,
+    closeDossier,
+    showBriefIfCard,
+  } = useDossierPanel();
+  const {
+    dossierSourceFilter,
+    setDossierSourceFilter,
+    dossierEntityFilter,
+    setDossierEntityFilter,
+    dossierYearFilter,
+    setDossierYearFilter,
+    highlightedRecordIndex,
+    setHighlightedRecordIndex,
+    resetDossierFilters,
+    filterDossierBySource,
+  } = useDossierFilters();
 
   // Board Tools & HUD State
   const [linkMode, setLinkMode] = useState(false);
@@ -248,12 +265,10 @@ export function EvidenceBoardWorkspace() {
   const [cardContextMenu, setCardContextMenu] =
     useState<CardContextMenuState | null>(null);
 
-  // Viewport Pan & Zoom (Ref-driven for 60 FPS transforms)
-  const [, setViewport] = useState<ViewportState>({
-    x: 80,
-    y: 120,
-    zoom: 0.85,
-  });
+  // Viewport Pan & Zoom (Ref-driven for 60 FPS transforms). Gestures move the
+  // DOM directly; renderViewport re-renders once they settle so React-drawn
+  // parts that read viewportRef (minimap etc.) catch up.
+  const [, renderViewport] = useReducer((n: number) => n + 1, 0);
   const viewportRef = useRef<ViewportState>({ x: 80, y: 120, zoom: 0.85 });
   const hostSizeRef = useRef<{ width: number; height: number }>({
     width: 1280,
@@ -298,7 +313,7 @@ export function EvidenceBoardWorkspace() {
       const resolved =
         typeof next === 'function' ? next(viewportRef.current) : next;
       applyViewportDom(resolved);
-      setViewport(resolved);
+      renderViewport();
     },
     [applyViewportDom],
   );
@@ -313,22 +328,6 @@ export function EvidenceBoardWorkspace() {
 
   // Settings & Server Info
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
-  // Local relay: null while off, not checked yet, or not running.
-  const [relayInfo, setRelayInfo] = useState<RelayInfo | null>(null);
-  const [relayChecking, setRelayChecking] = useState(false);
-
-  const checkRelay = useCallback(async (): Promise<RelayInfo | null> => {
-    setRelayChecking(true);
-    const info = await probeRelay();
-    setUpstreamTransport(info ? relayTransport : null);
-    // Same answer as last time: keep the object so the workspace doesn't re-render.
-    setRelayInfo((prev) =>
-      prev && info && prev.version === info.version && prev.socks === info.socks ? prev : info,
-    );
-    setRelayChecking(false);
-    return info;
-  }, []);
-
   // Recent live outcomes per connector (src/lib/sourceHealth.ts).
   const [healthStore, setHealthStore] = useState<HealthStore>({});
   const [testingConnectors, setTestingConnectors] = useState(false);
@@ -336,23 +335,6 @@ export function EvidenceBoardWorkspace() {
     setHealthStore(loadHealthStore());
   }, []);
 
-  const [customSources, setCustomSources] = useState<CustomSource[]>([]);
-  useEffect(() => {
-    setCustomSources(loadCustomSources());
-  }, []);
-  const updateCustomSources = (next: CustomSource[]) => {
-    setCustomSources(next);
-    saveCustomSources(next);
-  };
-
-  useEffect(() => {
-    if (settings.relayEnabled) {
-      void checkRelay();
-    } else {
-      setUpstreamTransport(null);
-      setRelayInfo(null);
-    }
-  }, [settings.relayEnabled, checkRelay]);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [hasServerCourtListener, setHasServerCourtListener] = useState(false);
   const [hasServerFreeWeb, setHasServerFreeWeb] = useState(false);
@@ -438,7 +420,8 @@ export function EvidenceBoardWorkspace() {
   const cardRectMap = useMemo(() => {
     const map = new Map<string, CardRect>();
     for (const n of boardLayout.nodes) {
-      const off = dragOffsets[n.id];
+      // In Matrix and Timeline a card's position is its row, column or date.
+      const off = layoutMode === 'flow' ? dragOffsets[n.id] : undefined;
       map.set(n.id, {
         x: n.x + (off?.x ?? 0),
         y: n.y + (off?.y ?? 0),
@@ -455,7 +438,7 @@ export function EvidenceBoardWorkspace() {
       });
     }
     return map;
-  }, [boardLayout.nodes, dragOffsets, notes]);
+  }, [boardLayout.nodes, dragOffsets, notes, layoutMode]);
 
   // Expanded bounding box including dragged nodes & custom notes
   const liveBounds = useMemo(() => {
@@ -501,7 +484,7 @@ export function EvidenceBoardWorkspace() {
           vpAnimRafRef.current = requestAnimationFrame(tick);
         } else {
           vpAnimRafRef.current = null;
-          setViewport(vpNow);
+          renderViewport();
         }
       };
 
@@ -612,7 +595,6 @@ export function EvidenceBoardWorkspace() {
       offsets: dragOffsets,
       notes,
       manualLinks,
-      surfaceTheme,
       layoutMode,
       density: boardDensity,
     });
@@ -620,7 +602,6 @@ export function EvidenceBoardWorkspace() {
     dragOffsets,
     notes,
     manualLinks,
-    surfaceTheme,
     layoutMode,
     boardDensity,
     extrasLoaded,
@@ -661,108 +642,38 @@ export function EvidenceBoardWorkspace() {
     if (!exists) setIsolatedBranchId(null);
   }, [boardLayout.nodes, isolatedBranchId, notes]);
 
-  // Hydrate settings, history, ambient motion, board snapshot, server info, cases & sync
+  // Hydrate settings, history, board snapshot, server info, cases & sync
   useEffect(() => {
-    try {
-      const savedAmbient = localStorage.getItem(AMBIENT_STORAGE_KEY);
-      if (savedAmbient !== null) {
-        setAmbientMotion(savedAmbient !== 'false');
-      }
+    const savedSettings = loadSettings();
+    if (savedSettings) setSettings(savedSettings);
 
-      // Settings get their own try: corrupt settings must not skip the
-      // ?mode / ?keys handling and history restore below.
-      try {
-        const savedSettings = localStorage.getItem(SETTINGS_STORAGE_KEY);
-        const rawParsed: unknown = savedSettings ? JSON.parse(savedSettings) : null;
-        if (rawParsed && typeof rawParsed === 'object') {
-          // Drop fields whose type differs from the defaults (e.g. a null key).
-          const parsed = Object.fromEntries(
-            Object.entries(rawParsed).filter(([key, value]) => {
-              const fallback = (DEFAULT_APP_SETTINGS as unknown as Record<string, unknown>)[key];
-              return fallback === undefined || typeof value === typeof fallback;
-            }),
-          ) as Partial<AppSettings>;
-          const prefixProv = parsed.nanogptApiKey
-            ? detectProviderFromKeyPrefix(parsed.nanogptApiKey)
-            : null;
-          const explicitProv = parsed.aiProvider
-            ? normalizeAiProvider(parsed.aiProvider)
-            : null;
-          const migratedProvider =
-            explicitProv === 'custom'
-              ? 'custom'
-              : prefixProv ??
-                explicitProv ??
-                DEFAULT_APP_SETTINGS.aiProvider ??
-                'openrouter';
-          const rawSavedModel = parsed.nanogptModel?.trim() || '';
-          const wrongOpenRouterModel =
-            migratedProvider !== 'openrouter' &&
-            rawSavedModel === AI_PROVIDER_PRESETS.openrouter.defaultModel;
-          setSettings({
-            ...DEFAULT_APP_SETTINGS,
-            ...parsed,
-            aiProvider: migratedProvider,
-            aiBaseUrl: parsed.aiBaseUrl ?? '',
-            nanogptModel:
-              rawSavedModel && !wrongOpenRouterModel
-                ? rawSavedModel
-                : AI_PROVIDER_PRESETS[migratedProvider].defaultModel ||
-                  DEFAULT_APP_SETTINGS.nanogptModel,
-            clientDirectFetch: parsed.clientDirectFetch !== false,
-            enabledSources: {
-              ...DEFAULT_APP_SETTINGS.enabledSources,
-              ...(parsed.enabledSources ?? {}),
-            },
-          });
-        }
-      } catch {
-        // Corrupt settings: keep defaults
-      }
+    const savedMode = loadWorkspaceMode();
+    if (savedMode) setWorkspaceMode(savedMode);
 
-      const savedMode = localStorage.getItem(MODE_STORAGE_KEY);
-      if (savedMode) {
-        const normMode = normalizeWorkspaceMode(savedMode);
-        setWorkspaceMode(normMode);
+    if (window.location.search) {
+      const qp = new URLSearchParams(window.location.search);
+      const rawMode = qp.get('mode');
+      if (rawMode) {
+        const urlMode = normalizeWorkspaceMode(rawMode);
+        setWorkspaceMode(urlMode);
+        saveWorkspaceMode(urlMode);
       }
-
-      if (typeof window !== 'undefined' && window.location.search) {
-        const qp = new URLSearchParams(window.location.search);
-        const rawMode = qp.get('mode');
-        if (rawMode) {
-          const urlMode = normalizeWorkspaceMode(rawMode);
-          setWorkspaceMode(urlMode);
-          localStorage.setItem(MODE_STORAGE_KEY, urlMode);
-        }
-        if (qp.get('keys') === '1') {
-          setModalInitialTab('byok');
-          setKeysModalOpen(true);
-        } else if (qp.get('support') === '1' || qp.get('upgrade') === '1') {
-          setModalInitialTab('support');
-          setKeysModalOpen(true);
-        }
+      if (qp.get('keys') === '1') {
+        setModalInitialTab('byok');
+        setKeysModalOpen(true);
+      } else if (qp.get('support') === '1' || qp.get('upgrade') === '1') {
+        setModalInitialTab('support');
+        setKeysModalOpen(true);
       }
-
-      const savedHistory = localStorage.getItem(HISTORY_STORAGE_KEY);
-      if (savedHistory) {
-        const parsedHist = JSON.parse(savedHistory);
-        if (Array.isArray(parsedHist)) {
-          setRecentPrompts(
-            parsedHist.filter((x): x is string => typeof x === 'string'),
-          );
-        }
-      }
-    } catch {
-      // Ignore corrupt localStorage
-    } finally {
-      setSettingsLoaded(true);
     }
+
+    setRecentPrompts(loadRecentPrompts());
+    setSettingsLoaded(true);
 
     const extras = loadBoardExtras();
     setDragOffsets(extras.offsets);
     setNotes(extras.notes);
     setManualLinks(extras.manualLinks);
-    setSurfaceTheme(extras.surfaceTheme);
     setLayoutMode(extras.layoutMode);
     const resolvedDensity: BoardDensityMode =
       extras.density === 'expanded' ? 'expanded' : 'compact';
@@ -878,7 +789,7 @@ export function EvidenceBoardWorkspace() {
         clearTimeout(wheelSyncTimerRef.current);
       }
       wheelSyncTimerRef.current = setTimeout(() => {
-        setViewport({ ...viewportRef.current });
+        renderViewport();
       }, 120);
     };
 
@@ -934,11 +845,7 @@ export function EvidenceBoardWorkspace() {
 
   const handleSelectWorkspaceMode = (nextMode: WorkspaceModeId) => {
     setWorkspaceMode(nextMode);
-    try {
-      localStorage.setItem(MODE_STORAGE_KEY, nextMode);
-    } catch {
-      // Ignore storage errors
-    }
+    saveWorkspaceMode(nextMode);
   };
 
   const aiReady = Boolean(
@@ -959,23 +866,14 @@ export function EvidenceBoardWorkspace() {
   };
 
   const openDossier = (tab: DossierTab) => {
-    setDossierTab(tab);
-    setDossierOpen(true);
+    showDossier(tab);
     setMobileTab(tab);
-    setBriefUnread(false);
   };
 
   const toggleDossier = () => {
-    setDossierOpen((prev) => {
-      const next = !prev;
-      if (next) {
-        setBriefUnread(false);
-        if (dossierTab === 'card' && (!selectedNode || selectedNode.type === 'inquiry')) {
-          setDossierTab('brief');
-        }
-      }
-      return next;
-    });
+    toggleDossierOpen(
+      dossierTab === 'card' && (!selectedNode || selectedNode.type === 'inquiry'),
+    );
   };
 
   const nodeMatchesSpotlight = useCallback(
@@ -1025,16 +923,31 @@ export function EvidenceBoardWorkspace() {
 
   const edgeGeometries = useMemo(() => {
     const map = new Map<string, ReturnType<typeof buildConnectorPath>>();
+    const routes =
+      layoutMode !== 'flow'
+        ? null
+        : computeConnectorRoutes(
+            boardLayout.edges.filter((e) => TREE_EDGE_KINDS.has(e.kind) && !e.spine),
+            cardRectMap,
+          );
     for (const edge of boardLayout.edges) {
+      // No geometry, so neither the line nor its reason chip is drawn.
+      if (edge.hidden) continue;
       const fromRect = cardRectMap.get(edge.fromId);
       const toRect = cardRectMap.get(edge.toId);
       if (!fromRect || !toRect) continue;
+      if (edge.spine) {
+        map.set(edge.id, buildSpinePath(fromRect, toRect));
+        continue;
+      }
       map.set(
         edge.id,
         buildConnectorPath(
           fromRect,
           toRect,
           layoutMode === 'flow' && edge.kind !== 'cross_hop',
+          layoutMode === 'flow' && TREE_EDGE_KINDS.has(edge.kind),
+          routes?.get(edge.id),
         ),
       );
     }
@@ -1049,15 +962,23 @@ export function EvidenceBoardWorkspace() {
       if (node.tier) return node.tier === tierFilter;
       if (node.type === 'entity' && node.entity) {
         return node.entity.recordIds.some((rid) => {
-          const recNode = boardLayout.nodes.find(
-            (x) => x.id === `rec:${node.stepId}:${rid}`,
+          // Matrix/Timeline merge a name across hops, so its records can be in any hop.
+          return boardLayout.nodes.some(
+            (x) =>
+              x.type === 'record' &&
+              x.tier === tierFilter &&
+              x.record?.id === rid,
           );
-          return recNode?.tier === tierFilter;
         });
       }
       return true;
     },
     [boardLayout.nodes, tierFilter],
+  );
+
+  const resolveNodeId = useCallback(
+    (id: string) => boardLayout.aliases?.[id] ?? id,
+    [boardLayout.aliases],
   );
 
   const goToHop = useCallback(
@@ -1068,12 +989,12 @@ export function EvidenceBoardWorkspace() {
       focusStep(step.id);
       if (dossierOpen) {
         setSelectedNodeId(`inq:${step.id}`);
-        if (dossierTab === 'card') setDossierTab('brief');
+        showBriefIfCard();
       } else {
         setSelectedNodeId(null);
       }
     },
-    [dossierOpen, dossierTab, focusStep, trail],
+    [dossierOpen, focusStep, showBriefIfCard, trail],
   );
 
   // The tour reads these through refs so layout changes and finished briefs
@@ -1161,7 +1082,7 @@ export function EvidenceBoardWorkspace() {
         if (spotlightOpen) {
           setSpotlightOpen(false);
         } else if (dossierOpen) {
-          setDossierOpen(false);
+          closeDossier();
         } else if (selectedNodeId) {
           setSelectedNodeId(null);
         }
@@ -1202,16 +1123,7 @@ export function EvidenceBoardWorkspace() {
         trail.length > 0
       ) {
         e.preventDefault();
-        setDossierOpen((wasOpen) => {
-          const next = !wasOpen;
-          if (next) {
-            setBriefUnread(false);
-            if (!selectedNodeId && activeStep) {
-              setDossierTab('brief');
-            }
-          }
-          return next;
-        });
+        toggleDossierOpen(!selectedNodeId && Boolean(activeStep));
       } else if (e.key === 'ArrowLeft' && trail.length > 0) {
         e.preventDefault();
         setTourActive(false);
@@ -1277,34 +1189,14 @@ export function EvidenceBoardWorkspace() {
         0,
         8,
       );
-      try {
-        localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(updated));
-      } catch {
-        // Ignore
-      }
+      saveRecentPrompts(updated);
       return updated;
     });
   };
 
   const handleClearHistory = () => {
     setRecentPrompts([]);
-    try {
-      localStorage.removeItem(HISTORY_STORAGE_KEY);
-    } catch {
-      // Ignore
-    }
-  };
-
-  const handleToggleAmbientMotion = () => {
-    setAmbientMotion((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem(AMBIENT_STORAGE_KEY, String(next));
-      } catch {
-        // Ignore
-      }
-      return next;
-    });
+    saveRecentPrompts(null);
   };
 
   const triggerSynthesisForStep = (
@@ -1454,26 +1346,17 @@ export function EvidenceBoardWorkspace() {
     setLoading(true);
     setErrorMsg('');
     setTierFilter('all');
-    setDossierSourceFilter('all');
-    setDossierEntityFilter(null);
-    setDossierYearFilter(null);
-    setHighlightedRecordIndex(null);
+    resetDossierFilters();
 
     try {
       const activeAiProvider = normalizeAiProvider(settings.aiProvider);
       const byokAiKey = settings.nanogptApiKey.trim();
       const effectiveSpeed =
         settings.sweepSpeed === 'thorough' ? 'thorough' : 'fast';
-      // Re-probed every search, so a stopped relay falls back to the normal split.
-      const relayUp = settings.relayEnabled ? await checkRelay() : null;
-      const relay = relayUp ? relaySweepConfig(settings, relayUp.socks) : null;
       const freeWebKey = settings.freeWebApiKey.trim();
       const courtlistenerToken = settings.courtlistenerToken.trim();
-      const useClientDirect =
-        settings.clientDirectFetch !== false || Boolean(relay);
-      const clientHandledSources = useClientDirect
-        ? clientHandledSourceIds(relay)
-        : [];
+      const useClientDirect = settings.clientDirectFetch !== false;
+      const clientHandledSources = useClientDirect ? clientHandledSourceIds() : [];
 
       const serverPromise = fetch('/api/search', {
         method: 'POST',
@@ -1490,14 +1373,13 @@ export function EvidenceBoardWorkspace() {
                   : {}),
               }
             : {}),
-          // Keys used through the relay go straight to the provider, not to us.
-          ...(courtlistenerToken && !relay?.courtlistenerToken
+          ...(courtlistenerToken
             ? { 'x-courtlistener-token': courtlistenerToken }
             : {}),
           ...(settings.freeWebProvider
             ? { 'x-freeweb-provider': settings.freeWebProvider }
             : {}),
-          ...(freeWebKey && !relay?.freeWebConfig
+          ...(freeWebKey
             ? { 'x-freeweb-key': freeWebKey }
             : {}),
           ...(settings.searxngUrl.trim()
@@ -1525,35 +1407,58 @@ export function EvidenceBoardWorkspace() {
             enabledSources: settings.enabledSources,
             speedMode: effectiveSpeed,
             signal: requestController.signal,
-            relay,
-            customSources,
           })
         : Promise.resolve(null);
 
-      const [res, clientResult] = await Promise.all([
-        serverPromise,
-        clientPromise,
-      ]);
-
-      const rawServerData = (await res.json()) as InvestigationResponse & {
-        error?: string;
+      // A failed server half (429, 5xx, a proxy's HTML error page, network) must
+      // not throw away the browser sources' results.
+      const readServer = async (): Promise<
+        { ok: true; data: InvestigationResponse } | { ok: false; error: string }
+      > => {
+        try {
+          const res = await serverPromise;
+          const body = (await res.json().catch(() => null)) as
+            | (InvestigationResponse & { error?: string })
+            | null;
+          if (res.ok && body) return { ok: true, data: body };
+          return { ok: false, error: body?.error || `Search failed (HTTP ${res.status})` };
+        } catch (err) {
+          if (requestController.signal.aborted) throw err;
+          return { ok: false, error: err instanceof Error ? err.message : 'Search request failed' };
+        }
       };
-      if (!res.ok) {
-        throw new Error(
-          rawServerData.error || `Search failed (HTTP ${res.status})`,
-        );
+
+      const [server, clientResult] = await Promise.all([readServer(), clientPromise]);
+      if (requestController.signal.aborted) return;
+      if (!server.ok && !clientResult?.rawRecords.length) {
+        throw new Error(server.error);
       }
+
+      const serverData: InvestigationResponse = server.ok
+        ? server.data
+        : {
+            queryPlan: buildDeterministicQueryPlan(clean, chosenLens),
+            records: [],
+            sourceStatuses: [],
+            graph: { entities: [], edges: [] },
+            deterministicRabbitHoles: [],
+            deepLinks: buildDeepLinks(clean, chosenLens),
+            warnings: [`Server sources unavailable: ${server.error}`],
+            generatedAt: new Date().toISOString(),
+            // The server normally decides this; /api/synthesize may still answer.
+            synthesisPending: Boolean(byokAiKey && settings.useAiSynthesis !== false),
+          };
 
       const data: InvestigationResponse = clientResult
         ? mergeClientAndServerInvestigation({
-            serverResponse: rawServerData,
+            serverResponse: serverData,
             clientResult,
             prompt: clean,
             lens: chosenLens,
             workspaceMode: chosenMode,
             cases,
           })
-        : rawServerData;
+        : serverData;
 
       setHealthStore(recordSweep(data.sourceStatuses));
 
@@ -1606,7 +1511,7 @@ export function EvidenceBoardWorkspace() {
         setBriefUnread(true);
       } else {
         setBriefUnread(false);
-        if (dossierTab === 'card') setDossierTab('brief');
+        showBriefIfCard();
       }
 
       const nextLayout = relayout({ trail: nextTrail, expanded: nextExpanded });
@@ -1684,8 +1589,7 @@ export function EvidenceBoardWorkspace() {
     const nextIdx = remaining.length - 1;
     syncTrailState(remaining, nextIdx);
     if (remaining.length === 0) {
-      setDossierOpen(false);
-      setBriefUnread(false);
+      closeDossier();
       setSelectedNodeId(null);
       setIsolatedBranchId(null);
       return;
@@ -1738,21 +1642,18 @@ export function EvidenceBoardWorkspace() {
     applyCases(updatedCases);
   };
 
-  // On-demand check of the connectors this browser runs (or the relay runs),
+  // On-demand check of the connectors this browser runs,
   // with a neutral query, so health isn't 'untested' before the first search.
   const testConnectors = async () => {
     if (testingConnectors) return;
     setTestingConnectors(true);
     try {
-      const relay = settings.relayEnabled ? await checkRelay() : null;
       const result = await runClientDirectConnectors({
         prompt: 'climate change',
         lens: 'all',
         enabledSources: settings.enabledSources,
         speedMode: 'thorough',
         bypassCache: true,
-        relay: relay ? relaySweepConfig(settings, relay.socks) : null,
-        customSources,
       });
       setHealthStore(recordSweep(result.sourceStatuses));
     } catch {
@@ -1764,11 +1665,7 @@ export function EvidenceBoardWorkspace() {
 
   const saveSettings = (next: AppSettings) => {
     setSettings(next);
-    try {
-      localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // Ignore
-    }
+    persistSettings(next);
   };
 
   const handleCreateCase = async (name: string) => {
@@ -1891,7 +1788,7 @@ export function EvidenceBoardWorkspace() {
       if (!sess) return;
       if (sess.kind === 'pan') {
         if (sess.moved) {
-          setViewport({ ...viewportRef.current });
+          renderViewport();
         } else {
           setSelectedNodeId(null);
           if (linkSourceId) setLinkSourceId(null);
@@ -2018,7 +1915,7 @@ export function EvidenceBoardWorkspace() {
     }
     if (e.touches.length === 0) {
       if (touchSessionRef.current) {
-        setViewport({ ...viewportRef.current });
+        renderViewport();
       }
       touchSessionRef.current = null;
     }
@@ -2065,6 +1962,7 @@ export function EvidenceBoardWorkspace() {
     }
 
     if (kind === 'node') {
+      if (layoutMode !== 'flow') return;
       const off = dragOffsets[id] ?? { x: 0, y: 0 };
       dragSessionRef.current = {
         kind: 'node',
@@ -2092,7 +1990,6 @@ export function EvidenceBoardWorkspace() {
     }
   };
 
-  const isPaper = surfaceTheme === 'paper';
   const hasSpotlight = spotlightQuery.trim().length > 0;
   const isHeroState = trail.length === 0;
   const showMinimap =
@@ -2146,43 +2043,49 @@ export function EvidenceBoardWorkspace() {
     setExpandedSources(new Set());
     setCollapsedSources(new Set());
     setDockMenu(null);
-    setDossierOpen(false);
-    setBriefUnread(false);
+    closeDossier();
     setPrompt('');
     setErrorMsg('');
+  };
+
+  // The logo and Home buttons look harmless but wipe the board, so ask first.
+  const confirmReturnHome = () => {
+    if (
+      trail.length > 0 &&
+      !window.confirm(
+        'Clear this board and go back to the start screen? Your pinned Case Files are kept.',
+      )
+    ) {
+      return;
+    }
+    handleReturnHome();
   };
 
   return (
     <div
       className={`relative h-screen w-screen overflow-hidden flex md:pl-[52px] transition-colors duration-300 ${
-        isPaper
-          ? 'bg-board-grid-paper text-zinc-900'
-          : 'bg-board-grid-dark text-zinc-100'
+        isHeroState
+          ? 'bg-board-grid-dark text-ink-50'
+          : 'bg-whiteboard text-ink-50'
       }`}
     >
       {/* Left 52px Slim Collapsible Command Rail (Settings, Sources, Cases, History, Display) */}
       <ControlRail
+        onReturnHome={handleReturnHome}
         lens={lens}
         onSelectLens={(next) =>
           handleSelectWorkspaceMode(inferModeFromLens(next))
         }
         sourceStatuses={activeResponse?.sourceStatuses ?? []}
         healthStore={healthStore}
-        relayInfo={relayInfo}
-        relayChecking={relayChecking}
-        onRecheckRelay={() => void checkRelay()}
-        customSources={customSources}
-        onChangeCustomSources={updateCustomSources}
         testingConnectors={testingConnectors}
         onTestConnectors={() => void testConnectors()}
         sweepTiming={activeResponse?.timing}
         filteredOutCount={activeResponse?.filteredOutCount}
         activeSourceFilter={dossierSourceFilter}
         onFilterBySource={(sid) => {
-          setDossierSourceFilter(sid);
+          filterDossierBySource(sid);
           setTierFilter('all');
-          setDossierEntityFilter(null);
-          setDossierYearFilter(null);
           setMobileRailOpen(false);
           openDossier('evidence');
         }}
@@ -2202,21 +2105,13 @@ export function EvidenceBoardWorkspace() {
         trail={trail}
         activeStepIndex={activeStepIndex}
         onSelectTrailStep={(idx) => goToHop(idx)}
+        onPruneTrailStep={handlePruneBranch}
         recentPrompts={recentPrompts}
         onRunPrompt={(q) =>
           void executeSearchBoard(q, lens, { mode: 'new' })
         }
         onClearHistory={handleClearHistory}
-        ambientMotion={ambientMotion}
-        onToggleAmbientMotion={handleToggleAmbientMotion}
-        surfaceTheme={surfaceTheme}
-        onChangeSurfaceTheme={setSurfaceTheme}
-        layoutMode={layoutMode}
-        onChangeLayoutMode={handleChangeLayoutMode}
         onResetCardPositions={handleResetCardPositions}
-        dossierOpen={dossierOpen}
-        hasBriefReady={Boolean(activeResponse)}
-        onToggleDossier={toggleDossier}
         externalTrigger={railTrigger}
         mobileOpen={mobileRailOpen}
         onCloseMobile={() => setMobileRailOpen(false)}
@@ -2227,20 +2122,19 @@ export function EvidenceBoardWorkspace() {
         {/* Animated Architectural Dot-Grid & Signal Trace Backdrop (Hero entry only) */}
         <AmbientBackdrop
           dimmed={!isHeroState || loading}
-          paused={!ambientMotion || isPaper || !isHeroState}
+          paused={!isHeroState}
         />
 
         {/* Mobile Compact Top Bar (< 768px Active Board) */}
         {!isHeroState && (
           <MobileTopBar
-            isPaper={isPaper}
             setMobileRailOpen={setMobileRailOpen}
             executeSearchBoard={executeSearchBoard}
             prompt={prompt}
             lens={lens}
             setPrompt={setPrompt}
             loading={loading}
-            handleReturnHome={handleReturnHome}
+            handleReturnHome={confirmReturnHome}
             workspaceMode={workspaceMode}
             handleSelectWorkspaceMode={handleSelectWorkspaceMode}
             detectedOsintTarget={detectedOsintTarget}
@@ -2257,8 +2151,8 @@ export function EvidenceBoardWorkspace() {
         <BoardTopBar
           isHeroState={isHeroState}
           setMobileRailOpen={setMobileRailOpen}
-          isPaper={isPaper}
-          handleReturnHome={handleReturnHome}
+          handleReturnHome={confirmReturnHome}
+          openRail={openRail}
           executeSearchBoard={executeSearchBoard}
           prompt={prompt}
           lens={lens}
@@ -2325,14 +2219,16 @@ export function EvidenceBoardWorkspace() {
                 transformOrigin: '0 0',
                 willChange: 'transform',
               }}
-              className="absolute left-0 top-0"
+              className="absolute left-0 top-0 text-ink-900"
             >
               <BoardZones
                 boardLayout={boardLayout}
-                isPaper={isPaper}
                 boardDensity={boardDensity}
                 handleChangeDensity={handleChangeDensity}
                 openDossier={openDossier}
+                collapsedSources={collapsedSources}
+                setCollapsedSources={setCollapsedSources}
+                focusId={activeFocusId}
               />
 
               <BoardConnectors
@@ -2343,13 +2239,12 @@ export function EvidenceBoardWorkspace() {
                 hasSpotlight={hasSpotlight}
                 spotlightMatchIds={spotlightMatchIds}
                 freshStepIds={freshStepIds}
-                isPaper={isPaper}
                 activeFocusId={activeFocusId}
-                trail={trail}
                 manualLinks={manualLinks}
                 cardRectMap={cardRectMap}
                 layoutMode={layoutMode}
                 setManualLinks={setManualLinks}
+                trail={trail}
               />
 
               {/* Board Dossier Cards */}
@@ -2367,7 +2262,6 @@ export function EvidenceBoardWorkspace() {
                     spotlightMatchIds={spotlightMatchIds}
                     branchLineage={branchLineage}
                     draggingId={draggingId}
-                    isPaper={isPaper}
                     onBoardSourceCounts={onBoardSourceCounts}
                     handleCardMouseDown={handleCardMouseDown}
                     hoverTimerRef={hoverTimerRef}
@@ -2410,7 +2304,6 @@ export function EvidenceBoardWorkspace() {
                     setHoveredId={setHoveredId}
                     setDockMenu={setDockMenu}
                     setCardContextMenu={setCardContextMenu}
-                    isPaper={isPaper}
                     setNotes={setNotes}
                     setManualLinks={setManualLinks}
                   />
@@ -2424,7 +2317,6 @@ export function EvidenceBoardWorkspace() {
         {cardContextMenu && (cardContextMenu.node || cardContextMenu.note) && (
           <CardContextMenu
             cardContextMenu={cardContextMenu}
-            isPaper={isPaper}
             handleBranchFromNode={handleBranchFromNode}
             handleCustomBranchFromNode={handleCustomBranchFromNode}
             setIsolatedBranchId={setIsolatedBranchId}
@@ -2447,7 +2339,6 @@ export function EvidenceBoardWorkspace() {
         {isHeroState && !loading && (
           <HeroEntry
             loading={loading}
-            isPaper={isPaper}
             activeModeConfig={activeModeConfig}
             executeSearchBoard={executeSearchBoard}
             prompt={prompt}
@@ -2465,7 +2356,6 @@ export function EvidenceBoardWorkspace() {
         {/* Minimal Sweep Loader */}
         {isHeroState && loading && (
           <SweepLoader
-            isPaper={isPaper}
             settings={settings}
           />
         )}
@@ -2474,7 +2364,6 @@ export function EvidenceBoardWorkspace() {
         {!isHeroState && showMinimap && (
           <Minimap
             handleMinimapClick={handleMinimapClick}
-            isPaper={isPaper}
             minimapScale={minimapScale}
             boardLayout={boardLayout}
             cardRectMap={cardRectMap}
@@ -2489,29 +2378,17 @@ export function EvidenceBoardWorkspace() {
           <BoardDock
             dockRef={dockRef}
             dockMenu={dockMenu}
-            isPaper={isPaper}
             trail={trail}
             setDockMenu={setDockMenu}
             setTourActive={setTourActive}
             tourActive={tourActive}
             activeStep={activeStep}
             goToHop={goToHop}
-            handlePruneBranch={handlePruneBranch}
             layoutMode={layoutMode}
             handleChangeLayoutMode={handleChangeLayoutMode}
-            setSurfaceTheme={setSurfaceTheme}
-            surfaceTheme={surfaceTheme}
-            setTierFilter={setTierFilter}
-            tierFilter={tierFilter}
-            handleResetCardPositions={handleResetCardPositions}
             setMinimapOverride={setMinimapOverride}
             showMinimap={showMinimap}
-            settings={settings}
-            saveSettings={saveSettings}
-            openKeysOrSupport={openKeysOrSupport}
-            openRail={openRail}
-            aiReady={aiReady}
-            handleReturnHome={handleReturnHome}
+            handleReturnHome={confirmReturnHome}
             activeStepIndex={activeStepIndex}
             isolatedBranchId={isolatedBranchId}
             selectedNode={selectedNode}
@@ -2519,6 +2396,21 @@ export function EvidenceBoardWorkspace() {
             handleChangeDensity={handleChangeDensity}
             expandedSources={expandedSources}
             boardDensity={boardDensity}
+            viewportRef={viewportRef}
+            zoomBy={zoomBy}
+            fitBounds={fitBounds}
+            liveBounds={liveBounds}
+            zoomLabelRef={zoomLabelRef}
+          />
+        )}
+
+        {/* Left Vertical Tool Palette (Desktop Active Board) */}
+        {!isHeroState && (
+          <BoardToolPalette
+            setDockMenu={setDockMenu}
+            setTourActive={setTourActive}
+            setTierFilter={setTierFilter}
+            tierFilter={tierFilter}
             spotlightOpen={spotlightOpen}
             spotlightInputRef={spotlightInputRef}
             spotlightQuery={spotlightQuery}
@@ -2530,11 +2422,8 @@ export function EvidenceBoardWorkspace() {
             setLinkMode={setLinkMode}
             setLinkSourceId={setLinkSourceId}
             linkMode={linkMode}
-            viewportRef={viewportRef}
-            zoomBy={zoomBy}
             fitBounds={fitBounds}
             liveBounds={liveBounds}
-            zoomLabelRef={zoomLabelRef}
           />
         )}
 
@@ -2542,7 +2431,6 @@ export function EvidenceBoardWorkspace() {
         {!isHeroState && activeResponse && mobileTab === 'board' && (
           <MobileBoardControls
             trail={trail}
-            isPaper={isPaper}
             layoutMode={layoutMode}
             handleChangeLayoutMode={handleChangeLayoutMode}
             handleChangeDensity={handleChangeDensity}
@@ -2559,7 +2447,6 @@ export function EvidenceBoardWorkspace() {
         {!isHeroState && activeResponse && mobileTab === 'board' && (
           <MobileCardPreview
             selectedNode={selectedNode}
-            isPaper={isPaper}
             setSelectedNodeId={setSelectedNodeId}
             setDossierTab={setDossierTab}
             setMobileTab={setMobileTab}
@@ -2573,7 +2460,6 @@ export function EvidenceBoardWorkspace() {
         {!isHeroState && activeResponse && (
           <MobileTabBar
             activeResponse={activeResponse}
-            isPaper={isPaper}
             activeStep={activeStep}
             synthesizingStepIds={synthesizingStepIds}
             mobileTab={mobileTab}
@@ -2597,17 +2483,18 @@ export function EvidenceBoardWorkspace() {
             setDossierTab(nextTab);
             if (isMobileViewport) setMobileTab(nextTab);
           }}
-          onToggleExpandSplit={() => setDossierExpandedSplit((v) => !v)}
+          onToggleExpandSplit={toggleDossierExpandedSplit}
           onClose={() => {
             if (isMobileViewport) {
               setMobileTab('board');
             } else {
-              setDossierOpen(false);
+              closeDossier();
             }
           }}
           activeStep={activeStep}
           selectedNode={selectedNode}
           boardNodeIds={boardNodeIds}
+          resolveNodeId={resolveNodeId}
           pinnedIds={pinnedIds}
           copiedId={copiedId}
           hasAiReady={aiReady}

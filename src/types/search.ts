@@ -22,7 +22,6 @@ export type FreeWebProvider =
   | 'none';
 
 export type SourceId =
-  | 'youtube'
   | 'free_web'
   | 'wiby'
   | 'wikipedia'
@@ -41,15 +40,13 @@ export type SourceId =
   | 'littlesis'
   | 'gleif'
   | 'domain_osint'
-  | 'whois'
   | 'reddit'
   | 'hackernews'
   | 'stackexchange'
   | 'public_handles'
   | 'wikidata'
   | 'orcid'
-  | 'google_news'
-  | 'custom';
+  | 'google_news';
 
 export interface SearchRecord {
   id: string;
@@ -69,8 +66,8 @@ export interface SearchRecord {
   matchReasons?: string[];
 }
 
-/** Where a source ran: the server, the visitor's browser, or the visitor's local relay. */
-export type ExecutionOrigin = 'browser' | 'relay' | 'server';
+/** Where a source ran: the server or the visitor's browser. */
+export type ExecutionOrigin = 'browser' | 'server';
 
 export interface SourceStatus {
   sourceId: SourceId;
@@ -116,8 +113,22 @@ export interface BridgeEntity {
   sourceIds: SourceId[];
   sourceCount: number;
   score: number;
+  /** Surnames and acronyms that were folded into this name. */
+  aliases?: string[];
   inCaseFile?: boolean;
   caseNames?: string[];
+}
+
+/**
+ * identifier: same DOI, EIN/CIK, @handle, email or mentioned domain.
+ * citation: one record names the other's host or exact title.
+ * entity: a shared bridge entity (alias-folded names included).
+ */
+export type LinkReasonKind = 'identifier' | 'citation' | 'entity';
+
+export interface ConnectionReason {
+  kind: LinkReasonKind;
+  value: string;
 }
 
 export interface ConnectionEdge {
@@ -125,6 +136,9 @@ export interface ConnectionEdge {
   to: string;
   weight: number;
   sharedEntities: string[];
+  /** Absent on graphs saved before typed links existed. */
+  reasons?: ConnectionReason[];
+  strength?: number;
 }
 
 export interface ConnectionGraph {
@@ -274,8 +288,6 @@ export interface AppSettings {
   deepSocialDork?: boolean;
   sweepSpeed?: SweepSpeedMode;
   clientDirectFetch?: boolean;
-  /** Route browser fetches through the local relay (public/relay/kestrel-relay.mjs). */
-  relayEnabled?: boolean;
   enabledSources: Record<SourceId, boolean>;
 }
 
@@ -291,9 +303,8 @@ export interface TrailStep {
 }
 
 export type BoardNodeType = 'inquiry' | 'source' | 'entity' | 'record';
-export type BoardLayoutMode = 'flow' | 'zones' | 'timeline';
+export type BoardLayoutMode = 'flow' | 'matrix' | 'timeline';
 export type BoardDensityMode = 'compact' | 'expanded';
-export type BoardSurfaceTheme = 'dark' | 'paper';
 
 export interface BoardNode {
   id: string;
@@ -313,6 +324,8 @@ export interface BoardNode {
   recordIndex?: number;
   count?: number;
   clusterIndex: number;
+  /** Hops (0-based) that found this card, when Matrix/Timeline merged repeats. */
+  hopIndexes?: number[];
 }
 
 export type BoardEdgeKind =
@@ -321,7 +334,8 @@ export type BoardEdgeKind =
   | 'source_record'
   | 'entity_record'
   | 'trail'
-  | 'cross_hop';
+  | 'cross_hop'
+  | 'record_link';
 
 export interface BoardEdge {
   id: string;
@@ -331,6 +345,17 @@ export interface BoardEdge {
   color: string;
   stepId: string;
   label?: string;
+  /** Bridge edge of an entity seen in only one source: a lead, not a corroborated link. */
+  weak?: boolean;
+  /** Why the two cards are tied (record_link, and thread edges in the Threads layout). */
+  reasons?: ConnectionReason[];
+  strength?: number;
+  /** Drawn at rest, not only when a card is focused. Set by the layout. */
+  structural?: boolean;
+  /** Run down the left gutter of a stacked column instead of straight across it. */
+  spine?: boolean;
+  /** Drives focus and lineage only; the layout shows the tie another way (Matrix/Timeline dots). */
+  hidden?: boolean;
 }
 
 export interface BoardZone {
@@ -345,6 +370,16 @@ export interface BoardZone {
   clusterIndex?: number;
   kind: 'hop' | 'era';
   hiddenRecordCount?: number;
+  /** Threads layout has no source cards, so the zone header carries their toggles. */
+  sources?: { key: string; name: string; color: string; count: number }[];
+  /** Captions placed relative to the zone's top-left corner. */
+  labels?: { x: number; y: number; text: string }[];
+  /** Name × record dots (Matrix, Timeline), relative to the zone's top-left corner. */
+  cells?: { x: number; y: number; color: string; entityId: string; recordId: string }[];
+  /** Horizontal row guides, relative to the zone's top-left corner. */
+  rows?: { y: number; height: number; recordId: string }[];
+  /** Vertical column guides (x of the column centre), relative to the zone's left edge. */
+  columns?: { x: number; entityId: string }[];
 }
 
 export interface BoardLayoutData {
@@ -352,6 +387,8 @@ export interface BoardLayoutData {
   edges: BoardEdge[];
   zones: BoardZone[];
   bounds: { minX: number; minY: number; maxX: number; maxY: number };
+  /** Ids of merged repeats → the card that stands for them (Matrix, Timeline). */
+  aliases?: Record<string, string>;
 }
 
 export interface BoardNoteCard {

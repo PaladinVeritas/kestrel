@@ -85,37 +85,6 @@ const BASE_EXPANSIONS: Record<string, string[]> = {
   wwi: ['world war 1', 'world war i', 'first world war'],
 };
 
-const TERM_SYNONYMS: Record<string, string[]> = {
-  occult: [
-    'esoteric',
-    'satanic',
-    'ritual',
-    'hermetic',
-    'illuminati',
-    'masonic',
-    'freemason',
-    'symbolism',
-    'mystic',
-    'gnostic',
-  ],
-  conspiracy: [
-    'psyop',
-    'coverup',
-    'cover up',
-    'agenda',
-    'hidden',
-    'secret',
-  ],
-  secrets: ['secret', 'hidden', 'classified', 'declassified', 'mystery'],
-  mystery: ['mysteries', 'unexplained', 'secret', 'hidden', 'enigma'],
-};
-
-export function buildTopicalQuery(prompt: string): string {
-  const c = parsePromptConstraints(prompt);
-  const parts = [...c.anchored.map((a) => a.label), ...c.topicalTerms];
-  return parts.length > 0 ? parts.join(' ') : prompt.trim();
-}
-
 export interface AnchoredCompound {
   label: string;
   bases: string[];
@@ -390,27 +359,80 @@ export function parsePromptConstraints(
   };
 }
 
-function hasAnchorVersionConflict(
-  normalizedText: string,
-  anchor: AnchoredCompound,
-): boolean {
-  const matchedTarget = anchor.aliases.some((alias) =>
-    containsWholePhrase(normalizedText, alias),
-  );
-  if (matchedTarget) return false;
+export interface PrecisionFilterResult {
+  records: SearchRecord[];
+  filteredOutCount: number;
+  precisionNote?: string;
+  /** Per kept record: query-word coverage (0..1) * 10, +1 for a title/URL hit. Higher is stronger. */
+  matchKeys: Map<SearchRecord, number>;
+}
 
-  for (const base of anchor.bases) {
-    const escapedBase = escapeRegExp(base);
-    const re = new RegExp(
-      `(?:^|\\s)${escapedBase}\\s*([0-9]+|i|ii|iii|iv|v|vi|vii|viii|ix|x)(?:$|\\s)`,
-      'g',
+// Phrase-with-slop: one swapped pair or one word in between still counts as adjacent.
+const PROXIMITY_SLOP = 2;
+const VOWEL_CASE_ENDINGS = ['a', 'e', 'i', 'o', 'u', 'om', 'em', 'im', 'am', 'oj', 'og', 'ov', 'ev'];
+const CONSONANT_CASE_ENDINGS = ['a', 'u', 'e', 'i', 'om', 'em', 'ima', 'ovi'];
+
+/**
+ * Fixed list of accepted spellings for one normalized query word: plurals and
+ * South Slavic case endings (Nikica→Nikice, Bačić→Bačića), never open-ended
+ * wildcards, so zovko cannot match zovkovic.
+ */
+function buildTermForms(term: string): Set<string> {
+  const forms = new Set([term, `${term}s`, `${term}es`]);
+  if (term.length >= 5 && /[aeio]$/.test(term)) {
+    const stem = term.slice(0, -1);
+    for (const end of VOWEL_CASE_ENDINGS) forms.add(stem + end);
+  } else if (term.length >= 4 && /[b-df-hj-np-tv-z]$/.test(term)) {
+    for (const end of CONSONANT_CASE_ENDINGS) forms.add(term + end);
+    // Fleeting a: the final -a- drops before an ending (Petar→Petra, Aleksandar→Aleksandra).
+    if (term.length >= 5 && /[b-df-hj-np-tv-z]a[b-df-hj-np-tv-z]$/.test(term)) {
+      const stem = term.slice(0, -2) + term.slice(-1);
+      for (const end of CONSONANT_CASE_ENDINGS) forms.add(stem + end);
+    }
+  }
+  return forms;
+}
+
+function tokensOf(text: string): string[] {
+  return normalizeForMatch(text).split(' ').filter(Boolean);
+}
+
+/** Context-word match: existing loose match, or any accepted form (Neum→Neuma). */
+function matchesContextTerm(normFull: string, compactFull: string, term: string): boolean {
+  if (containsTerm(normFull, compactFull, term)) return true;
+  const forms = buildTermForms(term);
+  return normFull.split(' ').some((tok) => forms.has(tok));
+}
+
+// Fields are checked separately so words from two adjacent entity/tag entries
+// never count as one phrase.
+function textSegments(record: SearchRecord): string[][] {
+  return [
+    record.title,
+    record.snippet,
+    record.url,
+    ...record.authors,
+    ...record.tags,
+    ...record.rawEntities,
+  ]
+    .map((part) => tokensOf(part ?? ''))
+    .filter((toks) => toks.length > 0);
+}
+
+/** True when every term has an accepted form inside one window of (terms - 1 + slop) tokens. */
+function withinProximity(
+  segments: string[][],
+  formsPerTerm: Set<string>[],
+  slop = PROXIMITY_SLOP,
+): boolean {
+  const window = formsPerTerm.length - 1 + slop;
+  for (const tokens of segments) {
+    const positions = formsPerTerm.map((forms) =>
+      tokens.flatMap((tok, i) => (forms.has(tok) ? [i] : [])),
     );
-    for (const match of normalizedText.matchAll(re)) {
-      const foundVer = match[1];
-      if (
-        foundVer !== anchor.targetArabic &&
-        foundVer !== anchor.targetRoman
-      ) {
+    if (positions.some((p) => p.length === 0)) continue;
+    for (const start of positions.flat()) {
+      if (positions.every((p) => p.some((i) => i >= start && i <= start + window))) {
         return true;
       }
     }
@@ -418,68 +440,37 @@ function hasAnchorVersionConflict(
   return false;
 }
 
-export interface PrecisionFilterResult {
-  records: SearchRecord[];
-  filteredOutCount: number;
-  precisionNote?: string;
-}
-
+/**
+ * Pass-through scoring: every record the APIs returned is kept, except those the
+ * user removed explicitly with site:, -site: or -term. Each kept record gets a
+ * match key that orders it within its own source before rank fusion
+ * (recordMerge.ts), so strong matches rise without weak ones being hidden.
+ */
 export function filterAndScoreRecords(
   records: SearchRecord[],
   prompt: string,
   lens?: string,
 ): PrecisionFilterResult {
   const osintTarget = detectOsintTarget(prompt, { lens });
+  const constraints = parsePromptConstraints(prompt, lens);
+  const matchKeys = new Map<SearchRecord, number>();
 
-  const allFoldedNameTokens =
+  const terms = constraints.topicalTerms;
+  const termForms = terms.map(buildTermForms);
+  const compactTerms = terms.join('');
+  const totalUnits = constraints.anchored.length + terms.length;
+
+  const allNameTokens =
     osintTarget?.kind === 'person'
       ? normalizeForMatch(osintTarget.value).split(' ').filter(Boolean)
       : [];
-  const optionalPersonTokens: string[] = [];
-  const personNameTokens: string[] = [];
-  allFoldedNameTokens.forEach((tok, idx) => {
-    const isMiddle = idx > 0 && idx < allFoldedNameTokens.length - 1;
-    if (isMiddle && (tok.length === 1 || PERSON_NAME_PARTICLES.has(tok))) {
-      optionalPersonTokens.push(tok);
-    } else if (tok.length >= 2) {
-      personNameTokens.push(tok);
-    }
-  });
-  const compactRequiredName = personNameTokens.join('');
-  const compactFullWithOptional = allFoldedNameTokens.join('');
-  const surnameToken =
-    personNameTokens.length >= 2
-      ? personNameTokens[personNameTokens.length - 1]
-      : '';
-  const orderedNamePhrase = personNameTokens.join(' ');
-  const fullNamePhraseWithOptional = allFoldedNameTokens.join(' ');
-  const reversedNamePhrase =
-    personNameTokens.length === 2
-      ? `${personNameTokens[1]} ${personNameTokens[0]}`
-      : '';
-
-  const constraints = parsePromptConstraints(prompt, lens);
-  const totalTopicalUnits =
-    constraints.anchored.length + constraints.topicalTerms.length;
-  const hasPowerOperators =
-    constraints.siteFilters.length > 0 ||
-    constraints.excludedTerms.length > 0 ||
-    constraints.excludedDomains.length > 0 ||
-    constraints.exactPhrases.length > 0;
-
-  if (totalTopicalUnits === 0 && !hasPowerOperators) {
-    return { records, filteredOutCount: 0 };
-  }
-
-  const nameTokenSet = new Set(allFoldedNameTokens);
-  const personContextTerms =
-    osintTarget?.kind === 'person'
-      ? constraints.topicalTerms.filter((t) => !nameTokenSet.has(t))
-      : [];
-
-  const strictMatches: SearchRecord[] = [];
-  const conflictFreePartials: SearchRecord[] = [];
-  let filteredOutCount = 0;
+  const nameForms = allNameTokens
+    .filter((tok, idx) => {
+      const isMiddle = idx > 0 && idx < allNameTokens.length - 1;
+      if (isMiddle && (tok.length === 1 || PERSON_NAME_PARTICLES.has(tok))) return false;
+      return tok.length >= 2;
+    })
+    .map(buildTermForms);
 
   const extractHost = (rawUrl: string): string => {
     try {
@@ -489,7 +480,11 @@ export function filterAndScoreRecords(
     }
   };
 
+  const kept: SearchRecord[] = [];
+  let filteredOutCount = 0;
+
   for (const record of records) {
+    const recordHost = extractHost(record.url);
     const rawBodyParts = [
       record.snippet,
       record.url,
@@ -497,31 +492,25 @@ export function filterAndScoreRecords(
       ...record.tags,
       ...record.rawEntities,
     ].join(' ');
-    const rawTitleUrl = `${record.title} ${record.url}`.toLowerCase();
-    const rawCombined = `${record.title} ${rawBodyParts}`.toLowerCase();
-    const recordHost = extractHost(record.url);
-
     const normTitle = normalizeForMatch(record.title);
-    const normBody = normalizeForMatch(rawBodyParts);
-    const normFull = `${normTitle} ${normBody}`.trim();
+    const normFull = `${normTitle} ${normalizeForMatch(rawBodyParts)}`.trim();
     const compactTitle = normTitle.replace(/\s+/g, '');
     const compactFull = normFull.replace(/\s+/g, '');
 
-    // 0. Power-user hard operator gates (site:, -excludedDomain, -excludedTerm)
-    if (constraints.siteFilters.length > 0) {
-      const matchedSite =
-        Boolean(recordHost) &&
+    // The only removals: operators the user typed.
+    if (
+      constraints.siteFilters.length > 0 &&
+      !(
+        recordHost &&
         constraints.siteFilters.some(
           (sf) => recordHost === sf || recordHost.endsWith(`.${sf}`),
-        );
-      if (!matchedSite) {
-        filteredOutCount += 1;
-        continue;
-      }
+        )
+      )
+    ) {
+      filteredOutCount += 1;
+      continue;
     }
-
     if (
-      constraints.excludedDomains.length > 0 &&
       recordHost &&
       constraints.excludedDomains.some(
         (ed) => recordHost === ed || recordHost.endsWith(`.${ed}`),
@@ -530,14 +519,12 @@ export function filterAndScoreRecords(
       filteredOutCount += 1;
       continue;
     }
-
     if (constraints.excludedTerms.length > 0) {
       const hostLabels = recordHost ? recordHost.split('.').slice(0, -1) : [];
       const hitExcluded = constraints.excludedTerms.some((ex) => {
         const normEx = normalizeForMatch(ex);
         return (
-          (normEx && containsWholePhrase(normFull, normEx)) ||
-          hostLabels.includes(ex)
+          (normEx && containsWholePhrase(normFull, normEx)) || hostLabels.includes(ex)
         );
       });
       if (hitExcluded) {
@@ -546,443 +533,74 @@ export function filterAndScoreRecords(
       }
     }
 
-    // Structured OSINT records directly matched by exact @handle, channel, linked social, or domain recon
+    const reasons: string[] = [];
     const osintExactLevel = Number(record.metadata?.osintExact);
-    if (osintExactLevel === 1) {
-      strictMatches.push({
-        ...record,
-        relevanceScore: Math.max(96, record.relevanceScore ?? 96),
-        matchReasons: ['osint:verified-target', ...(record.matchReasons ?? [])],
-      });
-      continue;
-    }
-    if (osintExactLevel === 2) {
-      strictMatches.push({
-        ...record,
-        relevanceScore: Math.max(84, record.relevanceScore ?? 84),
-        matchReasons: ['osint:username-candidate', ...(record.matchReasons ?? [])],
-      });
-      continue;
-    }
+    if (osintExactLevel === 1) reasons.push('osint:verified-target');
+    else if (osintExactLevel === 2) reasons.push('osint:username-candidate');
 
-    const exactIndexMatch = record.metadata?.exactIndexMatch;
-    const isExactIndexBacked =
-      exactIndexMatch === 'youtube-channel' || exactIndexMatch === 'press';
-
-    // Quoted exact-phrase gate for non-person queries (e.g. "Operation Paperclip", "Bank of America", u/handle "AMA")
-    let phraseTitleHits = 0;
-    let phraseBodyHits = 0;
-    if (constraints.exactPhrases.length > 0 && !isExactIndexBacked) {
-      let missingPhrase = false;
-      for (const phrase of constraints.exactPhrases) {
-        const compactPhrase = phrase.replace(/\s+/g, '');
-        const inTitle =
-          containsWholePhrase(normTitle, phrase) ||
-          (compactPhrase.length >= 6 && compactTitle.includes(compactPhrase));
-        const inBody =
-          !inTitle &&
-          (containsWholePhrase(normFull, phrase) ||
-            (compactPhrase.length >= 6 && compactFull.includes(compactPhrase)));
-        if (!inTitle && !inBody) {
-          missingPhrase = true;
-          break;
-        }
-        if (inTitle) phraseTitleHits += 1;
-        else phraseBodyHits += 1;
-      }
-      if (missingPhrase) {
-        filteredOutCount += 1;
-        continue;
-      }
-    }
-
-    // Hard precision gate for explicit handle targets
-    if (osintTarget?.kind === 'handle') {
-      const handleInTitleOrUrl = containsExactHandle(
-        rawTitleUrl,
-        osintTarget.value,
-      );
-      const handleMatched =
-        handleInTitleOrUrl || containsExactHandle(rawCombined, osintTarget.value);
-      if (!handleMatched) {
-        const exactIndexMatch = record.metadata?.exactIndexMatch;
-        if (exactIndexMatch === 'youtube-channel') {
-          strictMatches.push({
-            ...record,
-            relevanceScore: 66,
-            matchReasons: ['youtube:matched-channel'],
-          });
-          continue;
-        }
-        if (exactIndexMatch === 'press') {
-          strictMatches.push({
-            ...record,
-            relevanceScore: 64,
-            matchReasons: ['press:body-mention'],
-          });
-          continue;
-        }
-        filteredOutCount += 1;
-        continue;
-      }
-
-      const handleCtxTerms = (osintTarget.contextTerms ?? [])
-        .map((c) => normalizeForMatch(c))
-        .filter((c) => c.length >= 2);
-      const ctxMatches = handleCtxTerms.filter((c) =>
-        containsTerm(normFull, compactFull, c),
-      ).length;
-
-      const handleScore = Math.min(
-        94,
-        (handleInTitleOrUrl ? 82 : 70) +
-          ctxMatches * 6 +
-          (record.tier === 'community' ? 4 : 0),
-      );
-      strictMatches.push({
-        ...record,
-        relevanceScore: handleScore,
-        matchReasons: [
-          'handle:exact',
-          ...(handleInTitleOrUrl ? ['handle:title-url'] : []),
-          ...(ctxMatches > 0 ? ['handle:context'] : []),
-        ],
-      });
-      continue;
-    }
-
-    // Hard precision gate for person targets (never allow context-only matches into strictMatches)
-    if (osintTarget?.kind === 'person' && personNameTokens.length >= 2) {
-      const titleUrlNorm = `${normTitle} ${normalizeForMatch(record.url)}`.trim();
-      const titleUrlCompact = titleUrlNorm.replace(/\s+/g, '');
-
-      const matchesCompactFullName =
-        (compactRequiredName.length >= 6 &&
-          compactFull.includes(compactRequiredName)) ||
-        (compactRequiredName.length >= 4 &&
-          titleUrlCompact.includes(compactRequiredName)) ||
-        (compactFullWithOptional.length >= 6 &&
-          compactFull.includes(compactFullWithOptional)) ||
-        (compactFullWithOptional.length >= 4 &&
-          titleUrlCompact.includes(compactFullWithOptional));
-
-      const allNameTokensMatched =
-        personNameTokens.every((tok) => containsTerm(normFull, compactFull, tok)) ||
-        matchesCompactFullName;
-
-      const contextMatched = personContextTerms.filter((tok) =>
-        containsTerm(normFull, compactFull, tok),
-      ).length;
-
-      if (allNameTokensMatched) {
-        const allNameInTitleOrUrl =
-          personNameTokens.every((tok) =>
-            containsTerm(titleUrlNorm, titleUrlCompact, tok),
-          ) ||
-          (compactRequiredName.length >= 4 &&
-            titleUrlCompact.includes(compactRequiredName)) ||
-          (compactFullWithOptional.length >= 4 &&
-            titleUrlCompact.includes(compactFullWithOptional));
-
-        const adjacentNamePhrase =
-          containsWholePhrase(normFull, orderedNamePhrase) ||
-          Boolean(
-            fullNamePhraseWithOptional &&
-              containsWholePhrase(normFull, fullNamePhraseWithOptional),
-          ) ||
-          Boolean(
-            reversedNamePhrase && containsWholePhrase(normFull, reversedNamePhrase),
-          ) ||
-          matchesCompactFullName;
-
-        const exactTitlePhrase =
-          containsWholePhrase(normTitle, orderedNamePhrase) ||
-          Boolean(
-            fullNamePhraseWithOptional &&
-              containsWholePhrase(normTitle, fullNamePhraseWithOptional),
-          );
-
-        const optionalMiddleMatched =
-          optionalPersonTokens.length > 0 &&
-          optionalPersonTokens.every((tok) =>
-            containsWholePhrase(normFull, tok),
-          );
-
-        let personScore = allNameInTitleOrUrl
-          ? 84
-          : adjacentNamePhrase
-            ? 76
-            : 68;
-        personScore += Math.min(14, contextMatched * 7);
-        if (record.tier === 'community' || Boolean(record.metadata?.platform)) {
-          personScore += 4;
-        }
-        if (exactTitlePhrase) personScore += 3;
-        if (optionalMiddleMatched) personScore += 3;
-
-        strictMatches.push({
-          ...record,
-          relevanceScore: Math.min(100, Math.round(personScore)),
-          matchReasons: [
-            'person:full-name',
-            ...(allNameInTitleOrUrl ? ['person:title-url'] : []),
-            ...(contextMatched > 0 ? ['person:context'] : []),
-          ],
-        });
-        continue;
-      }
-
-      const exactIndexMatch = record.metadata?.exactIndexMatch;
-      if (exactIndexMatch === 'youtube-channel') {
-        strictMatches.push({
-          ...record,
-          relevanceScore: 66,
-          matchReasons: ['youtube:matched-channel'],
-        });
-        continue;
-      }
-      if (exactIndexMatch === 'press') {
-        strictMatches.push({
-          ...record,
-          relevanceScore: Math.min(70, 60 + Math.min(8, contextMatched * 4)),
-          matchReasons: ['press:body-mention'],
-        });
-        continue;
-      }
-
-      // Close surname + context leads only (never random single-word matches)
-      const surnameMatched =
-        Boolean(surnameToken) && containsTerm(normFull, compactFull, surnameToken);
-      const surnameInTitle =
-        Boolean(surnameToken) &&
-        containsTerm(normTitle, compactTitle, surnameToken);
-
-      if (surnameMatched && (contextMatched >= 1 || surnameInTitle)) {
-        const partialScore = Math.min(
-          64,
-          45 + (surnameInTitle ? 10 : 0) + Math.min(10, contextMatched * 5),
-        );
-        conflictFreePartials.push({
-          ...record,
-          relevanceScore: partialScore,
-          matchReasons: ['person:surname-lead'],
-        });
-      } else {
-        filteredOutCount += 1;
-      }
-      continue;
-    }
-
-    // 1. Hard version conflict check (e.g. GTA 5 when searching GTA 6)
-    let versionConflict = false;
-    let anchoredMatched = 0;
-    let anchoredInTitle = 0;
-    const matchReasons: string[] = [];
-
+    // Coverage: share of query words/compounds found anywhere in the record.
+    let matchedUnits = 0;
     for (const anchor of constraints.anchored) {
-      if (hasAnchorVersionConflict(normFull, anchor)) {
-        versionConflict = true;
-        break;
-      }
-      const inTitle = anchor.aliases.some((al) =>
-        containsWholePhrase(normTitle, al),
-      );
-      const inFull =
-        inTitle ||
-        anchor.aliases.some((al) => containsWholePhrase(normFull, al));
-
-      if (inFull) {
-        anchoredMatched += 1;
-        if (inTitle) anchoredInTitle += 1;
-        matchReasons.push(`exact:${anchor.label}`);
+      if (anchor.aliases.some((al) => containsWholePhrase(normFull, al))) {
+        matchedUnits += 1;
+        reasons.push(`exact:${anchor.label}`);
       }
     }
-
-    if (versionConflict) {
-      filteredOutCount += 1;
-      continue;
+    for (const term of terms) {
+      if (matchesContextTerm(normFull, compactFull, term)) {
+        matchedUnits += 1;
+        reasons.push(`term:${term}`);
+      }
     }
+    const coverage =
+      osintExactLevel === 1 || osintExactLevel === 2 || totalUnits === 0
+        ? 1
+        : matchedUnits / totalUnits;
 
-    // Every anchored compound in the prompt MUST match strictly
+    const segments = textSegments(record);
+    const near =
+      terms.length >= 2 &&
+      ((compactTerms.length >= 6 && compactFull.includes(compactTerms)) ||
+        withinProximity(segments, termForms));
+    if (near) reasons.push('proximity');
+
+    const inTitle =
+      terms.length > 0 &&
+      ((compactTerms.length >= 6 && compactTitle.includes(compactTerms)) ||
+        termForms.every((forms) => tokensOf(record.title).some((t) => forms.has(t))));
+
+    const phraseHit =
+      constraints.exactPhrases.length > 0 &&
+      constraints.exactPhrases.every((ph) => containsWholePhrase(normFull, ph));
+    if (phraseHit) reasons.push('operator:exact-phrase');
+
     if (
-      constraints.anchored.length > 0 &&
-      anchoredMatched < constraints.anchored.length
+      osintTarget?.kind === 'handle' &&
+      containsExactHandle(`${record.title} ${rawBodyParts}`.toLowerCase(), osintTarget.value)
     ) {
-      filteredOutCount += 1;
-      continue;
+      reasons.push('handle:exact');
+    }
+    if (nameForms.length >= 2 && withinProximity(segments, nameForms)) {
+      reasons.push('person:full-name');
     }
 
-    // 2. Match remaining topical terms (exact/stem full credit, thematic synonym partial credit)
-    let termsMatched = 0;
-    let termsInTitle = 0;
-    let synonymMatches = 0;
-    let synonymInTitle = 0;
-
-    for (const term of constraints.topicalTerms) {
-      const inTitle = containsTerm(normTitle, compactTitle, term);
-      const inFull = inTitle || containsTerm(normFull, compactFull, term);
-      if (inFull) {
-        termsMatched += 1;
-        if (inTitle) termsInTitle += 1;
-        matchReasons.push(`term:${term}`);
-        continue;
-      }
-
-      const syns = TERM_SYNONYMS[term];
-      if (syns && syns.length > 0) {
-        const synTitle = syns.some((s) => containsTerm(normTitle, compactTitle, s));
-        const synFull =
-          synTitle || syns.some((s) => containsTerm(normFull, compactFull, s));
-        if (synFull) {
-          termsMatched += 1;
-          synonymMatches += 1;
-          if (synTitle) synonymInTitle += 1;
-          matchReasons.push(`thematic:${term}`);
-        }
-      }
-    }
-
-    // 3. Intent modifier boosts
-    let modifierBoost = 0;
-    for (const mod of constraints.intentModifiers) {
-      if (containsTerm(normFull, compactFull, mod)) {
-        modifierBoost += 8;
-        matchReasons.push(`intent:${mod}`);
-      } else if (
-        mod === 'foia' &&
-        (record.tier === 'primary' || record.sourceId === 'documentcloud')
-      ) {
-        modifierBoost += 6;
-      } else if (mod === 'youtube' || mod === 'videos' || mod === 'video') {
-        if (record.sourceId === 'youtube') modifierBoost += 8;
-      }
-    }
-
-    const totalMatched = anchoredMatched + termsMatched;
-    const minRequired =
-      totalTopicalUnits === 0
-        ? 0
-        : totalTopicalUnits === 1
-          ? 1
-          : Math.max(2, Math.ceil(totalTopicalUnits * 0.6));
-
-    // Consecutive bigram phrase proximity check
-    let bigramInTitle = false;
-    let bigramInBody = false;
-    if (constraints.topicalTerms.length >= 2) {
-      for (let i = 0; i < constraints.topicalTerms.length - 1; i += 1) {
-        const pair = `${constraints.topicalTerms[i]} ${constraints.topicalTerms[i + 1]}`;
-        if (containsWholePhrase(normTitle, pair)) {
-          bigramInTitle = true;
-          break;
-        }
-        if (containsWholePhrase(normFull, pair)) {
-          bigramInBody = true;
-        }
-      }
-    }
-
-    // Score 0..100
-    let score = 0;
-    if (constraints.normalizedPrompt.length >= 4 && normTitle.includes(constraints.normalizedPrompt)) {
-      score += 40;
-    }
-    score += phraseTitleHits * 22 + phraseBodyHits * 14;
-    if (phraseTitleHits > 0 || phraseBodyHits > 0) {
-      matchReasons.push('operator:exact-phrase');
-    }
-    if (bigramInTitle) {
-      score += 10;
-      matchReasons.push('phrase:adjacent-title');
-    } else if (bigramInBody) {
-      score += 6;
-      matchReasons.push('phrase:adjacent');
-    }
-    score += anchoredInTitle * 32 + (anchoredMatched - anchoredInTitle) * 20;
-    const exactTermsCount = termsMatched - synonymMatches;
-    score += termsInTitle * 22 + Math.max(0, exactTermsCount - termsInTitle) * 14;
-    score += synonymInTitle * 11 + Math.max(0, synonymMatches - synonymInTitle) * 7;
-    if (totalTopicalUnits > 0 && totalMatched === totalTopicalUnits && synonymMatches === 0) {
-      score += 18;
-    } else if (totalTopicalUnits > 0 && totalMatched === totalTopicalUnits) {
-      score += 8;
-    }
-    score += modifierBoost;
-    if (
-      record.tier === 'open_web' &&
-      (record.snippet?.trim().length ?? 0) < 25 &&
-      !record.date
-    ) {
-      score = Math.max(0, score - 6);
-    }
-    const clampedScore = Math.min(100, Math.round(score));
-
-    const scoredRecord: SearchRecord = {
-      ...record,
-      relevanceScore: clampedScore,
-      matchReasons,
-    };
-
-    if (totalMatched >= minRequired) {
-      strictMatches.push(scoredRecord);
-    } else if (exactIndexMatch === 'youtube-channel') {
-      strictMatches.push({
-        ...scoredRecord,
-        relevanceScore: Math.max(clampedScore, 66),
-        matchReasons: [...matchReasons, 'youtube:matched-channel'],
-      });
-    } else if (exactIndexMatch === 'press') {
-      strictMatches.push({
-        ...scoredRecord,
-        relevanceScore: Math.max(clampedScore, 62),
-        matchReasons: [...matchReasons, 'press:body-mention'],
-      });
-    } else if (totalMatched >= 1) {
-      conflictFreePartials.push(scoredRecord);
-    } else {
-      filteredOutCount += 1;
-    }
-  }
-
-  if (strictMatches.length > 0) {
-    strictMatches.sort(
-      (a, b) => (b.relevanceScore ?? 0) - (a.relevanceScore ?? 0),
+    const scored: SearchRecord = { ...record, matchReasons: reasons };
+    kept.push(scored);
+    matchKeys.set(
+      scored,
+      coverage * 10 + (near ? 1 : 0) + (inTitle ? 1 : 0) + (phraseHit ? 1 : 0),
     );
-    return {
-      records: strictMatches,
-      filteredOutCount: filteredOutCount + conflictFreePartials.length,
-    };
-  }
-
-  if (conflictFreePartials.length > 0) {
-    conflictFreePartials.sort(
-      (a, b) => (b.relevanceScore ?? 0) - (a.relevanceScore ?? 0),
-    );
-    if (osintTarget?.kind === 'person') {
-      const capped = conflictFreePartials.slice(0, 8);
-      return {
-        records: capped,
-        filteredOutCount:
-          filteredOutCount + (conflictFreePartials.length - capped.length),
-        precisionNote: `No exact full-name matches were retrieved for "${osintTarget.value}"; showing closest surname + context leads. Try Thorough mode or check the Deep Vault launchers.`,
-      };
-    }
-    return {
-      records: conflictFreePartials,
-      filteredOutCount,
-      precisionNote:
-        'No records matched every prompt term strictly; showing closest conflict-free partial matches.',
-    };
   }
 
   return {
-    records: [],
+    records: kept,
     filteredOutCount,
-    precisionNote:
-      osintTarget?.kind === 'handle'
-        ? `No exact matches found for handle "${osintTarget.value}" across active sources. Try Thorough mode or check the Deep Vault launchers.`
-        : osintTarget?.kind === 'person'
-          ? `No exact full-name matches found for "${osintTarget.value}" across active sources. Try Thorough mode or refine context terms.`
-          : 'All retrieved records were filtered as off-topic or conflicting with your prompt qualifiers.',
+    matchKeys,
+    ...(kept.length === 0 && filteredOutCount > 0
+      ? {
+          precisionNote:
+            'Every result was removed by your site:, -site: or -word filters.',
+        }
+      : {}),
   };
 }

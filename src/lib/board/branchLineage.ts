@@ -68,12 +68,26 @@ export function computeBranchLineage(
 
   if (focusNode) {
     if (focusNode.type === 'inquiry') {
-      // Full hop cluster + direct parent trail origin + all descendant hops
+      // Full hop cluster + direct parent trail origin + all descendant hops.
+      // Only the hierarchy is drawn: every bridge thread at once is a tangle,
+      // so those appear when a source, bridge or record is focused.
       for (const n of nodes) {
         if (n.stepId === focusNode.stepId) nodeIds.add(n.id);
       }
+      // Cards hung straight off the inquiry: sources, or thread heads in Threads.
+      const underInquiry = new Set(
+        edges
+          .filter((e) => e.kind === 'inquiry_source' && e.fromId === focusNode.id)
+          .map((e) => e.toId),
+      );
       for (const e of edges) {
-        if (e.stepId === focusNode.stepId && e.kind !== 'cross_hop') {
+        if (
+          e.stepId === focusNode.stepId &&
+          (e.kind === 'inquiry_source' ||
+            e.kind === 'source_record' ||
+            (e.kind === 'entity_record' && underInquiry.has(e.fromId)) ||
+            (e.kind === 'record_link' && e.structural))
+        ) {
           includeEdge(e);
         } else if (e.kind === 'trail' && e.toId === focusNode.id) {
           includeEdge(e);
@@ -120,13 +134,18 @@ export function computeBranchLineage(
           crossEntities.add(e.fromId === focusNode.id ? e.toId : e.fromId);
           continue;
         }
-        if (e.stepId !== focusNode.stepId) continue;
-        if (e.kind === 'source_entity' && e.toId === focusNode.id) {
-          includeEdge(e);
-          sourceIds.add(e.fromId);
-        } else if (e.kind === 'entity_record' && e.fromId === focusNode.id) {
+        // Matrix and Timeline merge a name across hops, so its records can sit in other hops.
+        if (e.kind === 'entity_record' && e.fromId === focusNode.id) {
           includeEdge(e);
           recordIds.add(e.toId);
+          continue;
+        }
+        if (e.stepId !== focusNode.stepId) continue;
+        if (e.kind === 'inquiry_source' && e.toId === focusNode.id) {
+          includeEdge(e);
+        } else if (e.kind === 'source_entity' && e.toId === focusNode.id) {
+          includeEdge(e);
+          sourceIds.add(e.fromId);
         }
       }
 
@@ -149,17 +168,30 @@ export function computeBranchLineage(
       const entityIds = new Set<string>();
 
       for (const e of edges) {
+        const touches = e.fromId === focusNode.id || e.toId === focusNode.id;
+        // Direct links to other records, in this hop or another one.
+        if ((e.kind === 'record_link' || e.kind === 'cross_hop') && touches) {
+          includeEdge(e);
+          continue;
+        }
+        if (e.kind === 'entity_record' && e.toId === focusNode.id) {
+          includeEdge(e);
+          entityIds.add(e.fromId);
+          continue;
+        }
         if (e.stepId !== focusNode.stepId) continue;
         if (e.kind === 'source_record' && e.toId === focusNode.id) {
           includeEdge(e);
           sourceIds.add(e.fromId);
-        } else if (e.kind === 'entity_record' && e.toId === focusNode.id) {
-          includeEdge(e);
-          entityIds.add(e.fromId);
         }
       }
 
       for (const e of edges) {
+        if (e.kind === 'entity_record' && entityIds.has(e.fromId)) {
+          // One step along the trail: the other records sharing this record's names.
+          includeEdge(e);
+          continue;
+        }
         if (e.stepId !== focusNode.stepId) continue;
         if (e.kind === 'inquiry_source' && sourceIds.has(e.toId)) {
           includeEdge(e);

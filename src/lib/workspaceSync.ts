@@ -3,7 +3,6 @@ import {
   BoardLayoutMode,
   BoardManualLink,
   BoardNoteCard,
-  BoardSurfaceTheme,
   BoardSyncPayload,
   TrailStep,
 } from '@/types/search';
@@ -24,7 +23,6 @@ interface BoardExtrasState {
   offsets: Record<string, { x: number; y: number }>;
   notes: BoardNoteCard[];
   manualLinks: BoardManualLink[];
-  surfaceTheme: BoardSurfaceTheme;
   layoutMode: BoardLayoutMode;
   density?: BoardDensityMode;
 }
@@ -33,7 +31,6 @@ const DEFAULT_BOARD_EXTRAS: BoardExtrasState = {
   offsets: {},
   notes: [],
   manualLinks: [],
-  surfaceTheme: 'dark',
   layoutMode: 'flow',
   density: 'compact',
 };
@@ -124,7 +121,9 @@ export function loadBoardExtras(): BoardExtrasState {
   try {
     const raw = localStorage.getItem(BOARD_EXTRAS_STORAGE_KEY);
     if (!raw) return DEFAULT_BOARD_EXTRAS;
-    const parsed = JSON.parse(raw) as Partial<BoardExtrasState>;
+    const parsed = JSON.parse(raw) as Partial<Omit<BoardExtrasState, 'layoutMode'>> & {
+      layoutMode?: string;
+    };
     return {
       offsets:
         parsed.offsets && typeof parsed.offsets === 'object'
@@ -132,11 +131,13 @@ export function loadBoardExtras(): BoardExtrasState {
           : {},
       notes: Array.isArray(parsed.notes) ? parsed.notes : [],
       manualLinks: Array.isArray(parsed.manualLinks) ? parsed.manualLinks : [],
-      surfaceTheme: parsed.surfaceTheme === 'paper' ? 'paper' : 'dark',
       layoutMode:
-        parsed.layoutMode === 'zones' || parsed.layoutMode === 'timeline'
-          ? parsed.layoutMode
-          : 'flow',
+        parsed.layoutMode === 'timeline'
+          ? 'timeline'
+          : // 'zones' is the Matrix layout's old name.
+            parsed.layoutMode === 'matrix' || parsed.layoutMode === 'zones'
+            ? 'matrix'
+            : 'flow',
       density: parsed.density === 'expanded' ? 'expanded' : 'compact',
     };
   } catch {

@@ -160,72 +160,102 @@ function getCanonicalHostTitleKey(record: SearchRecord): string | null {
   return `${host}${scope}|${normTitle}`;
 }
 
-export function selectBalancedPrecisionRecords(
+const RRF_K = 60;
+
+// Sources that return newest-first rather than by relevance. Only these are
+// re-ranked by match strength; every other source keeps its own ranking.
+const DATE_SORTED_SOURCES: ReadonlySet<SourceId> = new Set<SourceId>(['reddit']);
+
+/** Each URL's first (0-based) position in every source that returned it, before dedup. */
+function collectSourceRanks(
+  rawRecords: SearchRecord[],
+): Map<string, Map<SourceId, number>> {
+  const nextRank = new Map<SourceId, number>();
+  const ranks = new Map<string, Map<SourceId, number>>();
+  for (const r of rawRecords) {
+    const rank = nextRank.get(r.sourceId) ?? 0;
+    nextRank.set(r.sourceId, rank + 1);
+    const key = normalizeUrlForDedup(r.url);
+    let bySource = ranks.get(key);
+    if (!bySource) {
+      bySource = new Map();
+      ranks.set(key, bySource);
+    }
+    if (!bySource.has(r.sourceId)) bySource.set(r.sourceId, rank);
+  }
+  return ranks;
+}
+
+/**
+ * Reciprocal Rank Fusion: score = Σ 1/(k + rank) over every source that returned
+ * the URL, so each source's top hit starts level and corroborated URLs rise.
+ * Within a source its own ranking is kept, except for date-sorted sources,
+ * which are re-ranked by match strength first.
+ */
+function fuseRanks(
   records: SearchRecord[],
-  maxTotal = 80,
+  matchKeys: Map<SearchRecord, number>,
+  sourceRanks: Map<string, Map<SourceId, number>>,
 ): SearchRecord[] {
-  const compareAuthority = (a: SearchRecord, b: SearchRecord): number => {
-    const scoreDiff = (b.relevanceScore ?? 0) - (a.relevanceScore ?? 0);
-    if (Math.abs(scoreDiff) > 2) {
-      return scoreDiff;
-    }
-    const tierDiff = TIER_AUTHORITY[b.tier] - TIER_AUTHORITY[a.tier];
-    if (tierDiff !== 0) return tierDiff;
-    if (scoreDiff !== 0) return scoreDiff;
-    const datedDiff = (b.date ? 1 : 0) - (a.date ? 1 : 0);
-    if (datedDiff !== 0) return datedDiff;
-    return (b.snippet?.length ?? 0) - (a.snippet?.length ?? 0);
-  };
+  const urlKeyOf = new Map(records.map((r) => [r, normalizeUrlForDedup(r.url)]));
+  const ranksOf = (r: SearchRecord) => sourceRanks.get(urlKeyOf.get(r)!);
+  const ownRank = (r: SearchRecord) =>
+    ranksOf(r)?.get(r.sourceId) ?? Number.MAX_SAFE_INTEGER;
 
-  // Deduplicate same canonical URL and near-identical same-host titles globally, keeping highest-authority/scored copy
-  const sortedGlobal = [...records].sort(compareAuthority);
-  const dedupedPool: SearchRecord[] = [];
-  const poolUrls = new Set<string>();
-  const poolHostTitles = new Set<string>();
-
-  for (const rec of sortedGlobal) {
-    const urlKey = normalizeUrlForDedup(rec.url);
-    if (poolUrls.has(urlKey)) continue;
-    const titleKey = getCanonicalHostTitleKey(rec);
-    if (titleKey && poolHostTitles.has(titleKey)) continue;
-    poolUrls.add(urlKey);
-    if (titleKey) poolHostTitles.add(titleKey);
-    dedupedPool.push(rec);
+  const bySource = new Map<SourceId, SearchRecord[]>();
+  for (const r of records) {
+    const list = bySource.get(r.sourceId);
+    if (list) list.push(r);
+    else bySource.set(r.sourceId, [r]);
   }
 
-  const grouped = new Map<SourceId, SearchRecord[]>();
-  for (const rec of dedupedPool) {
-    if (!grouped.has(rec.sourceId)) grouped.set(rec.sourceId, []);
-    grouped.get(rec.sourceId)!.push(rec);
-  }
-
-  for (const list of grouped.values()) {
-    list.sort(compareAuthority);
-  }
-
-  const selected: SearchRecord[] = [];
-  const queues = Array.from(grouped.values()).map((arr) => [...arr]);
-
-  let addedInPass = true;
-  while (selected.length < maxTotal && addedInPass) {
-    addedInPass = false;
-    for (const queue of queues) {
-      if (selected.length >= maxTotal) break;
-      const next = queue.shift();
-      if (next) {
-        selected.push(next);
-        addedInPass = true;
+  const fused = new Map<SearchRecord, number>();
+  for (const [sourceId, list] of bySource.entries()) {
+    list.sort((a, b) =>
+      DATE_SORTED_SOURCES.has(sourceId)
+        ? (matchKeys.get(b) ?? 0) - (matchKeys.get(a) ?? 0) || ownRank(a) - ownRank(b)
+        : ownRank(a) - ownRank(b),
+    );
+    list.forEach((r, i) => {
+      let score = 1 / (RRF_K + i + 1);
+      for (const [sid, rank] of ranksOf(r) ?? []) {
+        if (sid !== r.sourceId) score += 1 / (RRF_K + rank + 1);
       }
-    }
+      fused.set(r, score);
+    });
   }
 
-  // Keep highest-precision records near the top while honoring tier authority within bands
-  selected.sort((a, b) => {
-    const bandA = Math.floor((a.relevanceScore ?? 0) / 12);
-    const bandB = Math.floor((b.relevanceScore ?? 0) / 12);
-    if (bandB !== bandA) return bandB - bandA;
-    return compareAuthority(a, b);
-  });
+  const maxFused = Math.max(0, ...fused.values());
+  const isPinned = (r: SearchRecord) => Number(r.metadata?.osintExact) === 1;
+  return [...records]
+    .sort(
+      (a, b) =>
+        Number(isPinned(b)) - Number(isPinned(a)) ||
+        fused.get(b)! - fused.get(a)! ||
+        TIER_AUTHORITY[b.tier] - TIER_AUTHORITY[a.tier],
+    )
+    .map((r) => ({
+      ...r,
+      relevanceScore: maxFused > 0 ? Math.round((100 * fused.get(r)!) / maxFused) : 0,
+    }));
+}
+
+/** Drops same-URL and same-host/same-title repeats from a best-first list, then caps it. */
+function selectTopRecords(records: SearchRecord[], maxTotal = 80): SearchRecord[] {
+  const selected: SearchRecord[] = [];
+  const seenUrls = new Set<string>();
+  const seenHostTitles = new Set<string>();
+
+  for (const rec of records) {
+    if (selected.length >= maxTotal) break;
+    const urlKey = normalizeUrlForDedup(rec.url);
+    if (seenUrls.has(urlKey)) continue;
+    const titleKey = getCanonicalHostTitleKey(rec);
+    if (titleKey && seenHostTitles.has(titleKey)) continue;
+    seenUrls.add(urlKey);
+    if (titleKey) seenHostTitles.add(titleKey);
+    selected.push(rec);
+  }
 
   return selected;
 }
@@ -265,6 +295,7 @@ export function finalizeMergedRecords(options: {
       (computedRawCountBySource.get(r.sourceId) ?? 0) + 1,
     );
   }
+  const sourceRanks = collectSourceRanks(rawRecords);
   const dedupedRaw = deduplicateRawRecordsKeepingBest(rawRecords);
 
   const rawCountMap = options.rawCountBySource ?? computedRawCountBySource;
@@ -273,9 +304,13 @@ export function finalizeMergedRecords(options: {
     records: preciseRecords,
     filteredOutCount,
     precisionNote,
+    matchKeys,
   } = filterAndScoreRecords(dedupedRaw, originalPrompt, lens);
 
-  const selectedRecords = selectBalancedPrecisionRecords(preciseRecords, maxTotal);
+  const selectedRecords = selectTopRecords(
+    fuseRanks(preciseRecords, matchKeys, sourceRanks),
+    maxTotal,
+  );
 
   const keptCountBySource = new Map<SourceId, number>();
   for (const r of selectedRecords) {
@@ -295,14 +330,14 @@ export function finalizeMergedRecords(options: {
     st.count = keptCount;
     st.status = keptCount > 0 ? 'ok' : 'empty';
     const isCached = Boolean(st.cached) || cachedSourceIds.has(st.sourceId);
-    const ownLabel = st.executionOrigin === 'browser' || st.executionOrigin === 'relay';
+    const ownLabel = st.executionOrigin === 'browser';
     if (rawCount > 0 && keptCount < rawCount) {
       const originTag = ownLabel && !isCached ? st.executionOrigin : '';
       const note = st.note ? ` · ${st.note}` : '';
       const qualifiers = [originTag, isCached ? 'cached' : '']
         .filter(Boolean)
         .join(', ');
-      st.message = `${keptCount} precise (${rawCount - keptCount} off-topic filtered${
+      st.message = `${keptCount} shown (${rawCount - keptCount} duplicates, filtered or over the cap${
         qualifiers ? `, ${qualifiers}` : ''
       })${note}`;
     } else if (isCached && !ownLabel) {
