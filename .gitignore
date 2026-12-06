@@ -24,6 +24,6 @@ next-env.d.ts
 tsconfig.tsbuildinfo
 
 # Local tool settings & key material
-.claude/settings.local.json
+.claude/
 *.pem
 *.key

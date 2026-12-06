@@ -39,7 +39,7 @@ All other settings in `.env.example` are optional and explained in the file.
 Everything runs in Docker Compose on one server: the Kestrel app, a private SearXNG instance for Live Web, and Caddy, which gets HTTPS certificates automatically.
 
 **You need:**
-- A VPS running Ubuntu 24.04 (x86_64 or ARM64). 4 GB of RAM recommended, since the app is built on the server. Around €4–€10 a month at Hetzner, Netcup and similar hosts.
+- A VPS running Ubuntu 24.04 (x86_64 or ARM64). 4 GB of RAM recommended, since the app is built on the server. Around €4–€10 a month from any standard VPS provider.
 - A domain name.
 - Optional but recommended: a free [Cloudflare](https://www.cloudflare.com) account in front of the server.
 
@@ -178,7 +178,6 @@ With `C` set as above:
 
 - **No user data on your server.** Case files, notes, board layouts and visitors' own API keys stay in each visitor's browser. Your server only fetches public sources and caches results in memory.
 - **Run one app container.** Caches and rate limits live in memory and reset when the container restarts.
-- **The local relay** (`public/relay/kestrel-relay.mjs`) works with your instance too. Visitors start it with `node kestrel-relay.mjs --origin https://kestrel.example.com`.
 - **Cloudflare's IP ranges** are listed in `Caddyfile` so the rate limiter can trust Cloudflare's visitor-IP header and nobody else's. If Cloudflare [publishes new ranges](https://www.cloudflare.com/ips), update the `trusted_proxies` line and restart Caddy.
 
 More detail on how the production stack fits together is in [DEPLOY.md](DEPLOY.md).

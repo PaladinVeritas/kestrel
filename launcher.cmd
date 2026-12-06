@@ -87,6 +87,11 @@ goto menu
 
 :deploy
 where wsl >nul 2>&1 || (echo WSL is not installed. Run: wsl --install & pause & goto menu)
+if not exist "scripts\deploy.sh" (
+  echo scripts\deploy.sh is missing.
+  pause
+  goto menu
+)
 if not exist ".env.deploy.local" (
   echo .env.deploy.local is missing. Create it with:
   echo   KESTREL_SSH=user@server-ip
@@ -95,15 +100,21 @@ if not exist ".env.deploy.local" (
   goto menu
 )
 set "DEPLOY_TARGET="
+set "DEPLOY_REMOTE="
 for /f "tokens=1,* delims==" %%a in ('findstr /b /c:"KESTREL_SSH=" .env.deploy.local') do set "DEPLOY_TARGET=%%b"
-rem A change that fails typecheck would only fail later inside the server's Docker build.
+for /f "tokens=1,* delims==" %%a in ('findstr /b /c:"KESTREL_REMOTE=" .env.deploy.local') do set "DEPLOY_REMOTE=%%b"
+rem Catch type errors and Next.js bundle/prerender issues before touching the server.
 call npm run typecheck || (echo. & echo Typecheck FAILED. Nothing was deployed. & pause & goto menu)
+call :ensure_port_free || goto menu
+call npm run build || (echo. & echo Production build FAILED. Nothing was deployed. & pause & goto menu)
+setlocal EnableDelayedExpansion
 echo.
-echo Deploying %CD%
-echo        to %DEPLOY_TARGET%
+echo Deploying !CD!
+echo        to !DEPLOY_TARGET!:!DEPLOY_REMOTE!
+endlocal
 echo You will be asked for your SSH key passphrase, then the server's sudo password.
 choice /c YN /m "Deploy to LIVE now"
-if errorlevel 2 goto menu
+if not "%ERRORLEVEL%"=="1" goto menu
 rem tr strips CRLF in case Git checked the script out with Windows line endings;
 rem process substitution keeps the terminal on stdin for the passphrase and sudo prompts.
 wsl --cd "%CD%" --exec bash -c "bash <(tr -d '\r' < scripts/deploy.sh)"
@@ -189,7 +200,7 @@ call :port_pid
 if not defined PID exit /b 0
 echo Port %PORT% is in use by PID %PID%.
 choice /c YN /m "Kill it and continue"
-if errorlevel 2 exit /b 1
+if not "%ERRORLEVEL%"=="1" exit /b 1
 call :kill_port
 exit /b 0
 
