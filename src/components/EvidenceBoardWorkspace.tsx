@@ -3,20 +3,22 @@
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import {
   AppSettings,
-  BoardDensityMode,
-  BoardEdgeKind,
   BoardLayoutMode,
+  BoardLeadScope,
   BoardManualLink,
   BoardNode,
   BoardNoteCard,
+  BoardPlacedLead,
   BridgeEntity,
   CaseFile,
   InvestigationResponse,
   SearchLens,
   SearchRecord,
+  SourceId,
   SourceTier,
   TrailStep,
   WorkspaceModeId,
+  WorthPullingChip,
 } from '@/types/search';
 import { DEFAULT_APP_SETTINGS } from '@/lib/sourcesMeta';
 import { normalizeAiProvider } from '@/lib/aiProviders';
@@ -38,13 +40,13 @@ import {
   computeBranchLineage,
 } from '@/lib/board/branchLineage';
 import { deriveBranchQueryForNode } from '@/lib/board/branchQuery';
+import { buildConnectorPath, CardRect, clamp } from '@/lib/board/connectorPath';
+import { leadHints, type LeadHint } from '@/lib/board/leadHints';
 import {
-  buildConnectorPath,
-  buildSpinePath,
-  CardRect,
-  clamp,
-  computeConnectorRoutes,
-} from '@/lib/board/connectorPath';
+  defaultLeadPosition,
+  LEAD_DRAG_TYPE,
+  leadNodeId,
+} from '@/lib/board/orbitLayout';
 import {
   clampZoom,
   ViewportState,
@@ -81,11 +83,14 @@ import AmbientBackdrop from './AmbientBackdrop';
 import { ControlRail, RailCategory, RailTrigger } from './ControlRail';
 import { AnalystNoteCard, NOTE_SIZE } from './AnalystNoteCard';
 import { BoardCard } from './BoardCard';
+import { GhostLinkLayer, type GhostPlacement } from './GhostLinkLayer';
+import { WhatsNewCard } from './WhatsNewCard';
 import { BoardConnectors } from './BoardConnectors';
 import { BoardDock, DockMenu } from './BoardDock';
 import { BoardToolPalette } from './BoardToolPalette';
 import { BoardTopBar } from './BoardTopBar';
 import { BoardZones } from './BoardZones';
+import { SourcePeekPopover, type SourcePeekRecordItem } from './SourcePeekPopover';
 import { LinkModeBanner } from './LinkModeBanner';
 import { MobileTopBar } from './MobileTopBar';
 import { SweepLoader } from './SweepLoader';
@@ -132,8 +137,17 @@ type DragSession =
       nodeId: string;
       startClientX: number;
       startClientY: number;
-      startOffsetX: number;
-      startOffsetY: number;
+      startX: number;
+      startY: number;
+      moved: boolean;
+    }
+  | {
+      kind: 'offset';
+      nodeId: string;
+      startClientX: number;
+      startClientY: number;
+      startX: number;
+      startY: number;
       moved: boolean;
     }
   | {
@@ -146,14 +160,8 @@ type DragSession =
       moved: boolean;
     };
 
-// Parent→child edges drawn as orthogonal elbows (Threads stacks use spines);
-// trail, cross-hop and record links stay curved so they read as lateral links.
-const TREE_EDGE_KINDS: ReadonlySet<BoardEdgeKind> = new Set<BoardEdgeKind>([
-  'inquiry_source',
-  'source_entity',
-  'source_record',
-  'entity_record',
-]);
+/** The hop a board card belongs to; undefined for notes and other free cards. */
+const stepOfNodeId = (id: string) => /^(?:inq|src|rec|ent):([^:]+)/.exec(id)?.[1];
 
 export function EvidenceBoardWorkspace() {
   const canvasHostRef = useRef<HTMLDivElement>(null);
@@ -203,18 +211,24 @@ export function EvidenceBoardWorkspace() {
 
   // Whiteboard Modes & Extras
   const [layoutMode, setLayoutMode] = useState<BoardLayoutMode>('flow');
-  const [boardDensity, setBoardDensity] = useState<BoardDensityMode>('compact');
+  const [leadScope, setLeadScope] = useState<BoardLeadScope>('placed');
   const [dragOffsets, setDragOffsets] = useState<
     Record<string, { x: number; y: number }>
   >({});
   const [notes, setNotes] = useState<BoardNoteCard[]>([]);
   const [manualLinks, setManualLinks] = useState<BoardManualLink[]>([]);
-  const [collapsedSources, setCollapsedSources] = useState<Set<string>>(
-    new Set(),
-  );
-  const [expandedSources, setExpandedSources] = useState<Set<string>>(
-    new Set(),
-  );
+  const [placedLeads, setPlacedLeads] = useState<Record<string, BoardPlacedLead>>({});
+  /** Placed lead whose proposed links are previewed on the canvas. */
+  const [activeHintsCardId, setActiveHintsCardId] = useState<string | null>(null);
+  /** Tier Pod source currently previewed in the inline Quick-Peek popover. */
+  const [activeSourcePeek, setActiveSourcePeek] = useState<{
+    stepId: string;
+    podNodeId: string;
+    sourceId: SourceId;
+  } | null>(null);
+  const activeSourcePeekRef = useRef(activeSourcePeek);
+  activeSourcePeekRef.current = activeSourcePeek;
+  const justDraggedCardRef = useRef(false);
   const [isolatedBranchId, setIsolatedBranchId] = useState<string | null>(null);
   const [minimapOverride, setMinimapOverride] = useState<boolean | null>(null);
   const [extrasLoaded, setExtrasLoaded] = useState(false);
@@ -243,6 +257,8 @@ export function EvidenceBoardWorkspace() {
     setDossierSourceFilter,
     dossierEntityFilter,
     setDossierEntityFilter,
+    dossierRecordIdFilter,
+    setDossierRecordIdFilter,
     dossierYearFilter,
     setDossierYearFilter,
     highlightedRecordIndex,
@@ -373,11 +389,8 @@ export function EvidenceBoardWorkspace() {
 
   const boardLayout = useMemo(
     () =>
-      buildBoardLayout(trail, layoutMode, collapsedSources, {
-        density: boardDensity,
-        expandedSources,
-      }),
-    [trail, layoutMode, collapsedSources, boardDensity, expandedSources],
+      buildBoardLayout(trail, layoutMode, { scope: leadScope, placedLeads }),
+    [trail, layoutMode, leadScope, placedLeads],
   );
 
   // Layout from the current board settings, overriding state that was just set
@@ -385,13 +398,11 @@ export function EvidenceBoardWorkspace() {
   const relayout = (o: {
     trail?: TrailStep[];
     mode?: BoardLayoutMode;
-    collapsed?: Set<string>;
-    density?: BoardDensityMode;
-    expanded?: Set<string>;
+    scope?: BoardLeadScope;
   } = {}) =>
-    buildBoardLayout(o.trail ?? trail, o.mode ?? layoutMode, o.collapsed ?? collapsedSources, {
-      density: o.density ?? boardDensity,
-      expandedSources: o.expanded ?? expandedSources,
+    buildBoardLayout(o.trail ?? trail, o.mode ?? layoutMode, {
+      scope: o.scope ?? leadScope,
+      placedLeads,
     });
   // The cross-tab sync subscription is registered once on mount.
   const relayoutRef = useRef(relayout);
@@ -404,27 +415,14 @@ export function EvidenceBoardWorkspace() {
     [boardLayout.nodes],
   );
 
-  // Live count of currently visible records per source card (used to show +more on compact pills)
-  const onBoardSourceCounts = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const n of boardLayout.nodes) {
-      if (n.type === 'record' && n.sourceId) {
-        const key = `src:${n.stepId}:${n.sourceId}`;
-        map.set(key, (map.get(key) ?? 0) + 1);
-      }
-    }
-    return map;
-  }, [boardLayout.nodes]);
-
-  // Live position map incorporating manual drag offsets + Analyst Note cards
+  // Live position map; Orbit, Matrix, and Timeline lock board nodes deterministically.
+  // Analyst Note cards stay freely draggable.
   const cardRectMap = useMemo(() => {
     const map = new Map<string, CardRect>();
     for (const n of boardLayout.nodes) {
-      // In Matrix and Timeline a card's position is its row, column or date.
-      const off = layoutMode === 'flow' ? dragOffsets[n.id] : undefined;
       map.set(n.id, {
-        x: n.x + (off?.x ?? 0),
-        y: n.y + (off?.y ?? 0),
+        x: n.x,
+        y: n.y,
         width: n.width,
         height: n.height,
       });
@@ -438,7 +436,7 @@ export function EvidenceBoardWorkspace() {
       });
     }
     return map;
-  }, [boardLayout.nodes, dragOffsets, notes, layoutMode]);
+  }, [boardLayout.nodes, notes]);
 
   // Expanded bounding box including dragged nodes & custom notes
   const liveBounds = useMemo(() => {
@@ -480,6 +478,9 @@ export function EvidenceBoardWorkspace() {
           zoom: startVp.zoom + (targetZoom - startVp.zoom) * eased,
         };
         applyViewportDom(vpNow);
+        if (activeSourcePeekRef.current) {
+          renderViewport();
+        }
         if (rawT < 1) {
           vpAnimRafRef.current = requestAnimationFrame(tick);
         } else {
@@ -595,15 +596,17 @@ export function EvidenceBoardWorkspace() {
       offsets: dragOffsets,
       notes,
       manualLinks,
+      placedLeads,
       layoutMode,
-      density: boardDensity,
+      leadScope,
     });
   }, [
     dragOffsets,
     notes,
     manualLinks,
+    placedLeads,
     layoutMode,
-    boardDensity,
+    leadScope,
     extrasLoaded,
     draggingId,
   ]);
@@ -632,6 +635,29 @@ export function EvidenceBoardWorkspace() {
       window.removeEventListener('blur', onBlur);
     };
   }, [cardContextMenu]);
+
+  // Placed leads of hops that left the trail (new board, prune, the 12-hop cap).
+  // An empty trail is skipped: it is also the state before the snapshot loads.
+  useEffect(() => {
+    if (trail.length === 0) return;
+    const stepIds = new Set(trail.map((s) => s.id));
+    setPlacedLeads((prev) => {
+      const stale = Object.keys(prev).filter((id) => !stepIds.has(prev[id].stepId));
+      if (stale.length === 0) return prev;
+      const next = { ...prev };
+      for (const id of stale) delete next[id];
+      return next;
+    });
+    // Links to cards of those hops (removed leads included) would dangle.
+    setManualLinks((prev) => {
+      const live = (id: string) => {
+        const stepId = stepOfNodeId(id);
+        return !stepId || stepIds.has(stepId);
+      };
+      const next = prev.filter((ml) => live(ml.fromId) && live(ml.toId));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [trail]);
 
   // Clear isolated branch if its target node leaves the board
   useEffect(() => {
@@ -674,10 +700,9 @@ export function EvidenceBoardWorkspace() {
     setDragOffsets(extras.offsets);
     setNotes(extras.notes);
     setManualLinks(extras.manualLinks);
+    setPlacedLeads(extras.placedLeads);
     setLayoutMode(extras.layoutMode);
-    const resolvedDensity: BoardDensityMode =
-      extras.density === 'expanded' ? 'expanded' : 'compact';
-    setBoardDensity(resolvedDensity);
+    setLeadScope(extras.leadScope);
     setExtrasLoaded(true);
 
     const snap = loadBoardSnapshot();
@@ -690,8 +715,9 @@ export function EvidenceBoardWorkspace() {
         setPrompt(targetStep.prompt);
         setWorkspaceMode(inferModeFromLens(targetStep.lens));
       }
-      const initialLayout = buildBoardLayout(snap.trail, extras.layoutMode, undefined, {
-        density: resolvedDensity,
+      const initialLayout = buildBoardLayout(snap.trail, extras.layoutMode, {
+        scope: extras.leadScope,
+        placedLeads: extras.placedLeads,
       });
       requestAnimationFrame(() => {
         fitBounds(initialLayout.bounds, false);
@@ -784,6 +810,9 @@ export function EvidenceBoardWorkspace() {
         y: my - (my - vp.y) * scale,
         zoom: nextZoom,
       });
+      if (activeSourcePeekRef.current) {
+        renderViewport();
+      }
 
       if (wheelSyncTimerRef.current) {
         clearTimeout(wheelSyncTimerRef.current);
@@ -865,6 +894,30 @@ export function EvidenceBoardWorkspace() {
     setRailTrigger({ category, pin, seq: Date.now() + Math.random() });
   };
 
+  // Hints only for a lead the user has put on the board: it is the link's anchor.
+  // Keyed on which leads are out, not where: dragging a card must not recompute hints.
+  const placedLeadKeys = Object.values(placedLeads)
+    .map((l) => `${l.stepId}\u0000${l.recordId}`)
+    .sort()
+    .join('\u0001');
+  const placedLeadHintsMap = useMemo(() => {
+    const map = new Map<string, LeadHint[]>();
+    if (!placedLeadKeys) return map;
+    for (const key of placedLeadKeys.split('\u0001')) {
+      const [stepId, recordId] = key.split('\u0000');
+      map.set(leadNodeId(stepId, recordId), leadHints(trail, stepId, recordId));
+    }
+    return map;
+  }, [placedLeadKeys, trail]);
+  const selectedLeadHints = useMemo(
+    () => (selectedNodeId ? placedLeadHintsMap.get(selectedNodeId) ?? [] : []),
+    [selectedNodeId, placedLeadHintsMap],
+  );
+  const unlinkedHintCount = (nodeId: string) =>
+    (placedLeadHintsMap.get(nodeId) ?? []).filter(
+      (h) => !isManuallyLinked(nodeId, leadNodeId(h.stepId, h.record.id)),
+    ).length;
+
   const openDossier = (tab: DossierTab) => {
     showDossier(tab);
     setMobileTab(tab);
@@ -883,6 +936,7 @@ export function EvidenceBoardWorkspace() {
       const haystack = [
         node.label,
         node.sublabel ?? '',
+        node.podSources?.map((s) => s.sourceName).join(' ') ?? '',
         node.record?.title ?? '',
         node.record?.snippet ?? '',
         node.record?.sourceName ?? '',
@@ -923,32 +977,15 @@ export function EvidenceBoardWorkspace() {
 
   const edgeGeometries = useMemo(() => {
     const map = new Map<string, ReturnType<typeof buildConnectorPath>>();
-    const routes =
-      layoutMode !== 'flow'
-        ? null
-        : computeConnectorRoutes(
-            boardLayout.edges.filter((e) => TREE_EDGE_KINDS.has(e.kind) && !e.spine),
-            cardRectMap,
-          );
     for (const edge of boardLayout.edges) {
       // No geometry, so neither the line nor its reason chip is drawn.
       if (edge.hidden) continue;
       const fromRect = cardRectMap.get(edge.fromId);
       const toRect = cardRectMap.get(edge.toId);
       if (!fromRect || !toRect) continue;
-      if (edge.spine) {
-        map.set(edge.id, buildSpinePath(fromRect, toRect));
-        continue;
-      }
       map.set(
         edge.id,
-        buildConnectorPath(
-          fromRect,
-          toRect,
-          layoutMode === 'flow' && edge.kind !== 'cross_hop',
-          layoutMode === 'flow' && TREE_EDGE_KINDS.has(edge.kind),
-          routes?.get(edge.id),
-        ),
+        buildConnectorPath(fromRect, toRect, layoutMode === 'flow'),
       );
     }
     return map;
@@ -1079,6 +1116,14 @@ export function EvidenceBoardWorkspace() {
           setIsolatedBranchId(null);
           return;
         }
+        if (activeSourcePeek) {
+          setActiveSourcePeek(null);
+          return;
+        }
+        if (activeHintsCardId) {
+          setActiveHintsCardId(null);
+          return;
+        }
         if (spotlightOpen) {
           setSpotlightOpen(false);
         } else if (dossierOpen) {
@@ -1151,6 +1196,8 @@ export function EvidenceBoardWorkspace() {
       window.removeEventListener('keyup', onKeyUp);
     };
   }, [
+    activeHintsCardId,
+    activeSourcePeek,
     activeStep,
     activeStepIndex,
     cardContextMenu,
@@ -1491,10 +1538,9 @@ export function EvidenceBoardWorkspace() {
       // live only in the latest trail and would otherwise be dropped.
       const nextTrail = mode === 'new' ? [step] : [...trailRef.current, step];
       const nextIndex = nextTrail.length - 1;
-      const nextExpanded = mode === 'new' ? new Set<string>() : expandedSources;
       if (mode === 'new') {
-        setExpandedSources(nextExpanded);
         setIsolatedBranchId(null);
+        clearBoardCards();
       }
       setFreshStepIds(new Set([step.id]));
       syncTrailState(nextTrail, nextIndex);
@@ -1514,7 +1560,7 @@ export function EvidenceBoardWorkspace() {
         showBriefIfCard();
       }
 
-      const nextLayout = relayout({ trail: nextTrail, expanded: nextExpanded });
+      const nextLayout = relayout({ trail: nextTrail });
       setTimeout(() => {
         focusStep(step.id, nextLayout);
       }, 60);
@@ -1556,6 +1602,161 @@ export function EvidenceBoardWorkspace() {
     }, 20);
   };
 
+  // Seats leads one at a time so each lands clear of the ones before it.
+  // Positions are Orbit coordinates even when placed from Matrix or Timeline.
+  const seatLeads = (
+    base: Record<string, BoardPlacedLead>,
+    leads: { stepId: string; record: SearchRecord }[],
+  ) => {
+    const next = { ...base };
+    for (const { stepId, record } of leads) {
+      const orbit = buildBoardLayout(trail, 'flow', { scope: leadScope, placedLeads: next });
+      const pos = defaultLeadPosition(orbit, stepId, record.sourceId, record.tier);
+      next[leadNodeId(stepId, record.id)] = { stepId, recordId: record.id, ...pos };
+    }
+    return next;
+  };
+
+  const placeLeadAtDefault = (stepId: string, record: SearchRecord) => {
+    setPlacedLeads(seatLeads(placedLeads, [{ stepId, record }]));
+  };
+
+  const handlePlaceTopFromSource = (stepId: string, sourceId: SourceId, count = 3) => {
+    const step = trail.find((s) => s.id === stepId);
+    if (!step) return;
+    // Records are already ranked best-first.
+    const picks = step.response.records
+      .filter((r) => r.sourceId === sourceId && !placedLeads[leadNodeId(stepId, r.id)])
+      .slice(0, count)
+      .map((record) => ({ stepId, record }));
+    if (picks.length > 0) setPlacedLeads(seatLeads(placedLeads, picks));
+  };
+
+  // A new board or going home: only notes survive, so only note-to-note links do.
+  const clearBoardCards = () => {
+    setPlacedLeads({});
+    setActiveHintsCardId(null);
+    setActiveSourcePeek(null);
+    setManualLinks((prev) => {
+      const next = prev.filter((ml) => !stepOfNodeId(ml.fromId) && !stepOfNodeId(ml.toId));
+      return next.length === prev.length ? prev : next;
+    });
+  };
+
+  const handleTogglePlaceLead = (stepId: string, record: SearchRecord) => {
+    const id = leadNodeId(stepId, record.id);
+    if (placedLeads[id]) handleRemoveLead(id);
+    else placeLeadAtDefault(stepId, record);
+  };
+
+  const isManuallyLinked = (a: string, b: string) =>
+    manualLinks.some(
+      (ml) => (ml.fromId === a && ml.toId === b) || (ml.fromId === b && ml.toId === a),
+    );
+
+  const hintLink = (fromId: string, toId: string, hint: LeadHint): BoardManualLink => ({
+    id: `ml-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    fromId,
+    toId,
+    label: hint.why.length > 40 ? `${hint.why.slice(0, 39)}…` : hint.why,
+  });
+
+  // Accepting a hint is the only way the machine's suggestion becomes a line.
+  // Newly placed leads snap cleanly into their pod's deterministic outward lane.
+  const handleAcceptHint = (
+    hint: LeadHint,
+    _positionOverride?: { x: number; y: number },
+    anchorId?: string,
+  ) => {
+    const fromId = anchorId ?? selectedNodeId;
+    if (!fromId || !placedLeads[fromId]) return;
+    const toId = leadNodeId(hint.stepId, hint.record.id);
+    if (!placedLeads[toId]) {
+      placeLeadAtDefault(hint.stepId, hint.record);
+    }
+    if (isManuallyLinked(fromId, toId)) return;
+    setManualLinks((prev) => [...prev, hintLink(fromId, toId, hint)]);
+  };
+
+  // "Link all" from the canvas: the user approved every proposal at once.
+  const handleAcceptAllHints = (anchorId: string, items: GhostPlacement[]) => {
+    if (!placedLeads[anchorId]) return;
+    const unseated: { stepId: string; record: SearchRecord }[] = [];
+    const seenUnseated = new Set<string>();
+    const links: BoardManualLink[] = [];
+    for (const { hint } of items) {
+      const toId = leadNodeId(hint.stepId, hint.record.id);
+      if (!placedLeads[toId] && !seenUnseated.has(toId)) {
+        seenUnseated.add(toId);
+        unseated.push({ stepId: hint.stepId, record: hint.record });
+      }
+      if (!isManuallyLinked(anchorId, toId) && !links.some((l) => l.toId === toId)) {
+        links.push(hintLink(anchorId, toId, hint));
+      }
+    }
+    if (unseated.length > 0) setPlacedLeads(seatLeads(placedLeads, unseated));
+    if (links.length > 0) setManualLinks((prev) => [...prev, ...links]);
+    setActiveHintsCardId(null);
+  };
+
+  const activeHintsRect =
+    layoutMode === 'flow' && activeHintsCardId ? cardRectMap.get(activeHintsCardId) : undefined;
+  const activeHints =
+    activeHintsRect && activeHintsCardId
+      ? (placedLeadHintsMap.get(activeHintsCardId) ?? []).filter(
+          (h) => !isManuallyLinked(activeHintsCardId, leadNodeId(h.stepId, h.record.id)),
+        )
+      : [];
+
+  const isLeadDrag = (e: React.DragEvent) =>
+    layoutMode === 'flow' && e.dataTransfer.types.includes(LEAD_DRAG_TYPE);
+
+  // Dropped from the Dossier or Quick-Peek list: snap cleanly into the pod's deterministic outward lane.
+  const handleLeadDrop = (e: React.DragEvent) => {
+    if (!isLeadDrag(e)) return;
+    e.preventDefault();
+    let payload: { stepId?: unknown; recordId?: unknown };
+    try {
+      payload = JSON.parse(e.dataTransfer.getData(LEAD_DRAG_TYPE));
+    } catch {
+      return;
+    }
+    const step = trail.find((s) => s.id === payload.stepId);
+    const record = step?.response.records.find((r) => r.id === payload.recordId);
+    if (!step || !record) return;
+    const id = leadNodeId(step.id, record.id);
+    if (!placedLeads[id]) {
+      placeLeadAtDefault(step.id, record);
+    }
+    setDragOffsets((prev) => {
+      if (!prev[id]) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+    setSelectedNodeId(id);
+  };
+
+  const handleRemoveLead = (nodeId: string) => {
+    setActiveHintsCardId((cur) => (cur === nodeId ? null : cur));
+    setPlacedLeads((prev) => {
+      const next = { ...prev };
+      delete next[nodeId];
+      return next;
+    });
+    setManualLinks((prev) => {
+      const next = prev.filter((ml) => ml.fromId !== nodeId && ml.toId !== nodeId);
+      return next.length === prev.length ? prev : next;
+    });
+    setDragOffsets((prev) => {
+      if (!prev[nodeId]) return prev;
+      const next = { ...prev };
+      delete next[nodeId];
+      return next;
+    });
+    setSelectedNodeId((cur) => (cur === nodeId ? null : cur));
+  };
+
   const handleBranchFromNode = (node: BoardNode) => {
     setCardContextMenu(null);
     if (node.type === 'inquiry') {
@@ -1573,8 +1774,32 @@ export function EvidenceBoardWorkspace() {
     });
   };
 
+  const handlePullChip = useCallback(
+    (stepId: string, chip: WorthPullingChip) => {
+      const step = trail.find((s) => s.id === stepId);
+      if (!step) return;
+      const entity =
+        chip.kind === 'entity'
+          ? step.response.graph.entities.find((e) => e.id === chip.entityId)
+          : undefined;
+      if (chip.kind === 'entity' && !entity) return;
+      if (chip.kind === 'identifier' && !chip.recordIds?.length) return;
+      // Selecting the hop's inquiry makes it the Dossier's active hop.
+      setActiveSourcePeek(null);
+      setSelectedNodeId(`inq:${stepId}`);
+      resetDossierFilters();
+      if (entity) setDossierEntityFilter(entity);
+      else setDossierRecordIdFilter({ label: chip.label, ids: new Set(chip.recordIds) });
+      setTierFilter('all');
+      openDossier('evidence');
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [trail],
+  );
+
   const handlePruneBranch = (stepId: string) => {
     setTourActive(false);
+    setActiveSourcePeek(null);
     const toRemove = collectDescendantStepIds(stepId, trail);
     const remaining = trail.filter((s) => !toRemove.has(s.id));
     for (const removedId of toRemove) {
@@ -1694,29 +1919,43 @@ export function EvidenceBoardWorkspace() {
 
   const handleChangeLayoutMode = (m: BoardLayoutMode) => {
     setLayoutMode(m);
+    setActiveHintsCardId(null);
+    setActiveSourcePeek(null);
     if (trail.length > 0) {
       const nextLay = relayout({ mode: m });
       setTimeout(() => fitBounds(nextLay.bounds, true), 40);
     }
   };
 
-  const handleChangeDensity = (nextDensity: BoardDensityMode) => {
-    const clearedExpanded = new Set<string>();
-    setBoardDensity(nextDensity);
-    setExpandedSources(clearedExpanded);
+  const handleChangeLeadScope = (next: BoardLeadScope) => {
+    setLeadScope(next);
     if (trail.length > 0) {
-      const nextLay = relayout({ density: nextDensity, expanded: clearedExpanded });
+      const nextLay = relayout({ scope: next });
       setTimeout(() => fitBounds(nextLay.bounds, true), 40);
     }
   };
 
   const handleResetCardPositions = () => {
     setDragOffsets({});
-    setCollapsedSources(new Set());
-    setExpandedSources(new Set());
+    setActiveHintsCardId(null);
+    setActiveSourcePeek(null);
     setIsolatedBranchId(null);
+    let reseated = placedLeads;
+    if (layoutMode === 'flow') {
+      // Re-seat in hop order: a lead only shifts the rings of later hops.
+      const hopOf = new Map(trail.map((s, i) => [s.id, i]));
+      const kept = Object.values(placedLeads)
+        .map((l) => ({
+          stepId: l.stepId,
+          record: trail[hopOf.get(l.stepId) ?? -1]?.response.records.find((r) => r.id === l.recordId),
+        }))
+        .filter((l): l is { stepId: string; record: SearchRecord } => Boolean(l.record))
+        .sort((a, b) => (hopOf.get(a.stepId) ?? 0) - (hopOf.get(b.stepId) ?? 0));
+      reseated = seatLeads({}, kept);
+      setPlacedLeads(reseated);
+    }
     if (trail.length > 0) {
-      const nextLay = relayout({ collapsed: new Set(), expanded: new Set() });
+      const nextLay = buildBoardLayout(trail, layoutMode, { scope: leadScope, placedLeads: reseated });
       setTimeout(() => fitBounds(nextLay.bounds, true), 40);
     }
   };
@@ -1758,13 +1997,30 @@ export function EvidenceBoardWorkspace() {
           y: sess.startVpY + dy,
           zoom: viewportRef.current.zoom,
         });
+        if (activeSourcePeekRef.current) {
+          renderViewport();
+        }
       } else if (sess.kind === 'node') {
+        const z = viewportRef.current.zoom;
+        setPlacedLeads((prev) => {
+          const lead = prev[sess.nodeId];
+          if (!lead) return prev;
+          return {
+            ...prev,
+            [sess.nodeId]: {
+              ...lead,
+              x: Math.round(sess.startX + dx / z),
+              y: Math.round(sess.startY + dy / z),
+            },
+          };
+        });
+      } else if (sess.kind === 'offset') {
         const z = viewportRef.current.zoom;
         setDragOffsets((prev) => ({
           ...prev,
           [sess.nodeId]: {
-            x: Math.round(sess.startOffsetX + dx / z),
-            y: Math.round(sess.startOffsetY + dy / z),
+            x: Math.round(sess.startX + dx / z),
+            y: Math.round(sess.startY + dy / z),
           },
         }));
       } else if (sess.kind === 'note') {
@@ -1791,8 +2047,15 @@ export function EvidenceBoardWorkspace() {
           renderViewport();
         } else {
           setSelectedNodeId(null);
+          setActiveHintsCardId(null);
+          setActiveSourcePeek(null);
           if (linkSourceId) setLinkSourceId(null);
         }
+      } else if (sess.moved) {
+        justDraggedCardRef.current = true;
+        setTimeout(() => {
+          justDraggedCardRef.current = false;
+        }, 0);
       }
       dragSessionRef.current = null;
       setDraggingId(null);
@@ -1883,6 +2146,9 @@ export function EvidenceBoardWorkspace() {
         y: sess.startVpY + dy,
         zoom: viewportRef.current.zoom,
       });
+      if (activeSourcePeekRef.current) {
+        renderViewport();
+      }
     } else if (sess.mode === 'pinch' && e.touches.length >= 2) {
       const t0 = e.touches[0];
       const t1 = e.touches[1];
@@ -1898,6 +2164,9 @@ export function EvidenceBoardWorkspace() {
         y: midY - worldY * nextZoom,
         zoom: nextZoom,
       });
+      if (activeSourcePeekRef.current) {
+        renderViewport();
+      }
     }
   };
 
@@ -1962,18 +2231,8 @@ export function EvidenceBoardWorkspace() {
     }
 
     if (kind === 'node') {
-      if (layoutMode !== 'flow') return;
-      const off = dragOffsets[id] ?? { x: 0, y: 0 };
-      dragSessionRef.current = {
-        kind: 'node',
-        nodeId: id,
-        startClientX: e.clientX,
-        startClientY: e.clientY,
-        startOffsetX: off.x,
-        startOffsetY: off.y,
-        moved: false,
-      };
-      setDraggingId(id);
+      // Orbit, Matrix, and Timeline lock board nodes into deterministic coordinates.
+      return;
     } else {
       const note = notes.find((n) => n.id === id);
       if (!note) return;
@@ -2038,10 +2297,9 @@ export function EvidenceBoardWorkspace() {
     setLoading(false);
     setTourActive(false);
     syncTrailState([], -1);
+    clearBoardCards();
     setSelectedNodeId(null);
     setIsolatedBranchId(null);
-    setExpandedSources(new Set());
-    setCollapsedSources(new Set());
     setDockMenu(null);
     closeDossier();
     setPrompt('');
@@ -2199,6 +2457,12 @@ export function EvidenceBoardWorkspace() {
           onTouchCancel={() => {
             touchSessionRef.current = null;
           }}
+          onDragOver={(e) => {
+            if (!isLeadDrag(e)) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'copy';
+          }}
+          onDrop={handleLeadDrop}
           className={`relative h-full w-full select-none overflow-hidden ${
             isHeroState
               ? 'cursor-default'
@@ -2219,15 +2483,16 @@ export function EvidenceBoardWorkspace() {
                 transformOrigin: '0 0',
                 willChange: 'transform',
               }}
-              className="absolute left-0 top-0 text-ink-900"
+              className="absolute left-0 top-0 font-board text-ink-900"
             >
               <BoardZones
                 boardLayout={boardLayout}
-                boardDensity={boardDensity}
-                handleChangeDensity={handleChangeDensity}
-                openDossier={openDossier}
-                collapsedSources={collapsedSources}
-                setCollapsedSources={setCollapsedSources}
+                onBrowseHop={(stepId) => {
+                  setSelectedNodeId(`inq:${stepId}`);
+                  resetDossierFilters();
+                  setTierFilter('all');
+                  openDossier('evidence');
+                }}
                 focusId={activeFocusId}
               />
 
@@ -2244,7 +2509,6 @@ export function EvidenceBoardWorkspace() {
                 cardRectMap={cardRectMap}
                 layoutMode={layoutMode}
                 setManualLinks={setManualLinks}
-                trail={trail}
               />
 
               {/* Board Dossier Cards */}
@@ -2260,10 +2524,11 @@ export function EvidenceBoardWorkspace() {
                     nodeMatchesTier={nodeMatchesTier}
                     hasSpotlight={hasSpotlight}
                     spotlightMatchIds={spotlightMatchIds}
+                    spotlightQuery={spotlightQuery}
                     branchLineage={branchLineage}
                     draggingId={draggingId}
-                    onBoardSourceCounts={onBoardSourceCounts}
                     handleCardMouseDown={handleCardMouseDown}
+                    wasCardDraggedRef={justDraggedCardRef}
                     hoverTimerRef={hoverTimerRef}
                     setHoveredId={setHoveredId}
                     linkMode={linkMode}
@@ -2275,11 +2540,45 @@ export function EvidenceBoardWorkspace() {
                     freshStepIds={freshStepIds}
                     idx={idx}
                     handleCustomBranchFromNode={handleCustomBranchFromNode}
-                    boardDensity={boardDensity}
-                    collapsedSources={collapsedSources}
-                    expandedSources={expandedSources}
-                    setExpandedSources={setExpandedSources}
-                    setCollapsedSources={setCollapsedSources}
+                    openSourceLeads={(n) => {
+                      if (!n.sourceId) return;
+                      setSelectedNodeId(n.id);
+                      filterDossierBySource(n.sourceId);
+                      setTierFilter('all');
+                      openDossier('evidence');
+                    }}
+                    onSelectPodSource={(podNode, sourceId) => {
+                      setCardContextMenu(null);
+                      setDockMenu(null);
+                      setActiveHintsCardId(null);
+                      setActiveSourcePeek((cur) =>
+                        cur?.podNodeId === podNode.id && cur.sourceId === sourceId
+                          ? null
+                          : { stepId: podNode.stepId, podNodeId: podNode.id, sourceId },
+                      );
+                    }}
+                    onOpenTierInDossier={(podNode) => {
+                      setActiveSourcePeek(null);
+                      setSelectedNodeId(podNode.id);
+                      resetDossierFilters();
+                      if (podNode.tier) setTierFilter(podNode.tier);
+                      openDossier('evidence');
+                    }}
+                    onPullChip={handlePullChip}
+                    activePeekSource={activeSourcePeek}
+                    onRemoveFromBoard={
+                      layoutMode === 'flow' ? (n) => handleRemoveLead(n.id) : undefined
+                    }
+                    unlinkedHintCount={
+                      layoutMode === 'flow' && placedLeads[node.id]
+                        ? unlinkedHintCount(node.id)
+                        : undefined
+                    }
+                    hintsOpen={activeHintsCardId === node.id}
+                    onToggleHints={(n) => {
+                      setSelectedNodeId(n.id);
+                      setActiveHintsCardId((cur) => (cur === n.id ? null : n.id));
+                    }}
                     handleBranchFromNode={handleBranchFromNode}
                     handleTogglePinEntity={handleTogglePinEntity}
                     pinnedIds={pinnedIds}
@@ -2289,6 +2588,21 @@ export function EvidenceBoardWorkspace() {
                   />
                 );
               })}
+
+              {activeHintsCardId && activeHintsRect && activeHints.length > 0 && (
+                <GhostLinkLayer
+                  anchorNodeId={activeHintsCardId}
+                  anchorRect={activeHintsRect}
+                  hints={activeHints}
+                  placedLeads={placedLeads}
+                  cardRectMap={cardRectMap}
+                  zones={boardLayout.zones}
+                  onAcceptGhost={(hint, pos) => handleAcceptHint(hint, pos, activeHintsCardId)}
+                  onAcceptExistingLink={(hint) => handleAcceptHint(hint, undefined, activeHintsCardId)}
+                  onAcceptAll={(items) => handleAcceptAllHints(activeHintsCardId, items)}
+                  onDismiss={() => setActiveHintsCardId(null)}
+                />
+              )}
 
               {/* Custom Analyst Note Cards */}
               {notes.map((note) => {
@@ -2311,6 +2625,75 @@ export function EvidenceBoardWorkspace() {
               })}
             </div>
           )}
+
+          {/* Inline Source Quick-Peek Popover (1:1 viewport scale, inside canvas host for HTML5 drag-drop) */}
+          {!isHeroState &&
+            layoutMode === 'flow' &&
+            activeSourcePeek &&
+            (() => {
+              const peekStep = trail.find((s) => s.id === activeSourcePeek.stepId);
+              const podNode = boardLayout.nodes.find(
+                (n) => n.id === activeSourcePeek.podNodeId,
+              );
+              const podRect = cardRectMap.get(activeSourcePeek.podNodeId);
+              if (!peekStep || !podNode || !podRect) return null;
+
+              const items: SourcePeekRecordItem[] = [];
+              peekStep.response.records.forEach((record, i) => {
+                if (record.sourceId === activeSourcePeek.sourceId) {
+                  items.push({ record, globalIndex: i + 1 });
+                }
+              });
+              if (items.length === 0) return null;
+
+              const sourceName =
+                podNode.podSources?.find(
+                  (s) => s.sourceId === activeSourcePeek.sourceId,
+                )?.sourceName ?? items[0].record.sourceName;
+              const hubRect = cardRectMap.get(`inq:${peekStep.id}`);
+              const placedLeadRects = boardLayout.nodes
+                .filter(
+                  (n) =>
+                    n.type === 'record' &&
+                    n.stepId === peekStep.id &&
+                    n.sourceId === activeSourcePeek.sourceId,
+                )
+                .map((n) => cardRectMap.get(n.id))
+                .filter((r): r is CardRect => Boolean(r));
+
+              return (
+                <SourcePeekPopover
+                  stepId={peekStep.id}
+                  sourceName={sourceName}
+                  tierColor={podNode.color}
+                  items={items}
+                  podRect={podRect}
+                  hubRect={hubRect}
+                  placedLeadRects={placedLeadRects}
+                  viewport={viewportRef.current}
+                  hostSize={hostSize}
+                  isLeadPlaced={(recordId) =>
+                    Boolean(placedLeads[leadNodeId(peekStep.id, recordId)])
+                  }
+                  onTogglePlace={(rec) => handleTogglePlaceLead(peekStep.id, rec)}
+                  onPlaceTop={(count) =>
+                    handlePlaceTopFromSource(
+                      peekStep.id,
+                      activeSourcePeek.sourceId,
+                      count,
+                    )
+                  }
+                  onOpenInDossier={() => {
+                    setSelectedNodeId(podNode.id);
+                    filterDossierBySource(activeSourcePeek.sourceId);
+                    setTierFilter('all');
+                    setActiveSourcePeek(null);
+                    openDossier('evidence');
+                  }}
+                  onClose={() => setActiveSourcePeek(null)}
+                />
+              );
+            })()}
         </div>
 
         {/* Right-Click Card / Note Context Menu */}
@@ -2332,8 +2715,45 @@ export function EvidenceBoardWorkspace() {
             activeStep={activeStep}
             setNotes={setNotes}
             setManualLinks={setManualLinks}
+            onRemoveFromBoard={
+              layoutMode === 'flow' ? (n) => handleRemoveLead(n.id) : undefined
+            }
           />
         )}
+
+        {/* Matrix/Timeline show placed leads by default; with none placed, say so. */}
+        {!isHeroState &&
+          layoutMode !== 'flow' &&
+          leadScope === 'placed' &&
+          Object.keys(placedLeads).length === 0 && (
+            <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center p-4">
+              <div className="pointer-events-auto max-w-sm rounded-2xl border border-ink-200 bg-white/95 p-5 text-center shadow-xl backdrop-blur">
+                <p className="text-sm font-semibold text-ink-900">
+                  No leads placed on your Orbit board yet
+                </p>
+                <p className="mt-1.5 text-xs leading-relaxed text-ink-500">
+                  Matrix and Timeline show the leads you place in Orbit. Place some there, or
+                  look at each hop&apos;s best leads instead.
+                </p>
+                <div className="mt-4 flex flex-wrap justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleChangeLeadScope('top')}
+                    className="rounded-lg bg-ink-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-ink-700"
+                  >
+                    Show Top 30 per hop
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleChangeLayoutMode('flow')}
+                    className="rounded-lg border border-ink-200 px-3 py-1.5 text-xs font-semibold text-ink-700 hover:bg-ink-50"
+                  >
+                    Back to Orbit
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
 
         {/* Minimal Hero Entry (Initial Empty Frontpage State) */}
         {isHeroState && !loading && (
@@ -2359,6 +2779,8 @@ export function EvidenceBoardWorkspace() {
             settings={settings}
           />
         )}
+
+        {!isHeroState && <WhatsNewCard />}
 
         {/* Corner Minimap (Hidden on single-hop by default; toggleable via ••• menu) */}
         {!isHeroState && showMinimap && (
@@ -2393,9 +2815,8 @@ export function EvidenceBoardWorkspace() {
             isolatedBranchId={isolatedBranchId}
             selectedNode={selectedNode}
             setIsolatedBranchId={setIsolatedBranchId}
-            handleChangeDensity={handleChangeDensity}
-            expandedSources={expandedSources}
-            boardDensity={boardDensity}
+            leadScope={leadScope}
+            handleChangeLeadScope={handleChangeLeadScope}
             viewportRef={viewportRef}
             zoomBy={zoomBy}
             fitBounds={fitBounds}
@@ -2433,9 +2854,8 @@ export function EvidenceBoardWorkspace() {
             trail={trail}
             layoutMode={layoutMode}
             handleChangeLayoutMode={handleChangeLayoutMode}
-            handleChangeDensity={handleChangeDensity}
-            boardDensity={boardDensity}
-            expandedSources={expandedSources}
+            leadScope={leadScope}
+            handleChangeLeadScope={handleChangeLeadScope}
             zoomBy={zoomBy}
             setTourActive={setTourActive}
             fitBounds={fitBounds}
@@ -2525,6 +2945,17 @@ export function EvidenceBoardWorkspace() {
             })
           }
           onTogglePinRecord={(rec) => void handleTogglePinRecord(rec)}
+          isLeadPlaced={(stepId, recordId) => Boolean(placedLeads[leadNodeId(stepId, recordId)])}
+          onTogglePlaceLead={handleTogglePlaceLead}
+          onPlaceTopFromSource={handlePlaceTopFromSource}
+          recordIdFilter={dossierRecordIdFilter}
+          onClearRecordIdFilter={() => setDossierRecordIdFilter(null)}
+          leadHints={selectedLeadHints}
+          isHintLinked={(hint) =>
+            Boolean(selectedNodeId) &&
+            isManuallyLinked(selectedNodeId!, leadNodeId(hint.stepId, hint.record.id))
+          }
+          onAcceptHint={handleAcceptHint}
           onTogglePinEntity={(ent) => void handleTogglePinEntity(ent)}
           onCopyCitation={(rec) => void handleCopyCitation(rec)}
           isSynthesizing={

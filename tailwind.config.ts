@@ -31,6 +31,7 @@ const config: Config = {
       fontFamily: {
         sans: ['var(--font-sans)', 'IBM Plex Sans', 'Segoe UI', 'system-ui', '-apple-system', 'sans-serif'],
         mono: ['var(--font-mono)', 'JetBrains Mono', 'Cascadia Mono', 'Consolas', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+        board: ['var(--font-board)', 'Plus Jakarta Sans', 'var(--font-sans)', 'system-ui', 'sans-serif'],
       },
     },
   },

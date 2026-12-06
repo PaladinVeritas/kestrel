@@ -13,10 +13,12 @@ import {
   ExternalLink,
   FileText,
   GitBranch,
+  GripVertical,
   HelpCircle,
   Layers,
   Maximize2,
   Minimize2,
+  Plus,
   Scale,
   ShieldCheck,
   Sparkles,
@@ -42,11 +44,13 @@ import { sanitizeExternalUrl } from '@/lib/security';
 import { detectOsintTarget } from '@/lib/osintDetect';
 import { CitationText } from './CitationText';
 import { EvidenceList } from './EvidenceList';
-import { TimelineBucket, TimelineStrip } from './TimelineStrip';
+import type { TimelineBucket } from './TimelineStrip';
 import { RailCategory } from './ControlRail';
 import { WaybackCheckButton } from './WaybackCheckButton';
 import { LinkExcerpt } from './LinkExcerpt';
 import { explainEntityLink, shortReason } from '@/lib/board/linkReason';
+import { LEAD_DRAG_TYPE } from '@/lib/board/orbitLayout';
+import type { LeadHint } from '@/lib/board/leadHints';
 
 export type DossierTab = 'brief' | 'evidence' | 'vaults' | 'card';
 
@@ -95,6 +99,15 @@ interface DossierDrawerProps {
     },
   ) => void;
   onTogglePinRecord: (record: SearchRecord) => void;
+  isLeadPlaced: (stepId: string, recordId: string) => boolean;
+  onTogglePlaceLead: (stepId: string, record: SearchRecord) => void;
+  onPlaceTopFromSource: (stepId: string, sourceId: SourceId, count?: number) => void;
+  recordIdFilter: { label: string; ids: Set<string> } | null;
+  onClearRecordIdFilter: () => void;
+  /** Suggestions for the selected placed lead; empty otherwise. */
+  leadHints: LeadHint[];
+  isHintLinked: (hint: LeadHint) => boolean;
+  onAcceptHint: (hint: LeadHint) => void;
   onTogglePinEntity: (entity: BridgeEntity) => void;
   onCopyCitation: (record: SearchRecord) => void;
   onOpenRailCategory: (cat: RailCategory) => void;
@@ -177,6 +190,14 @@ export function DossierDrawer({
   onSelectCard,
   onBranchSearch,
   onTogglePinRecord,
+  isLeadPlaced,
+  onTogglePlaceLead,
+  onPlaceTopFromSource,
+  recordIdFilter,
+  onClearRecordIdFilter,
+  leadHints,
+  isHintLinked,
+  onAcceptHint,
   onTogglePinEntity,
   onCopyCitation,
   onOpenRailCategory,
@@ -215,8 +236,14 @@ export function DossierDrawer({
 
   const selectedSourceRecords = useMemo(() => {
     if (selectedNode?.type !== 'source' || !response) return [];
+    if (selectedNode.podSources && selectedNode.tier) {
+      return response.records.filter((r) => r.tier === selectedNode.tier);
+    }
     return response.records.filter((r) => r.sourceId === selectedNode.sourceId);
   }, [selectedNode, response]);
+  const unplacedSourceCount = activeStep
+    ? selectedSourceRecords.filter((r) => !isLeadPlaced(activeStep.id, r.id)).length
+    : 0;
 
   const selectedSourceAuthors = useMemo(() => {
     const seen = new Set<string>();
@@ -294,10 +321,10 @@ export function DossierDrawer({
 
   const containerClass = mobileMode
     ? `animate-fade-up pointer-events-auto fixed inset-x-0 bottom-16 ${mobileTopOffsetClass} z-20 flex flex-col overflow-hidden bg-ink-950 text-ink-100`
-    : `animate-fade-up pointer-events-auto fixed bottom-3 right-3 top-16 z-30 flex flex-col overflow-hidden rounded-2xl border border-ink-line/90 bg-ink-900/95 text-ink-100 shadow-2xl backdrop-blur-xl transition-all duration-200 ${
+    : `animate-fade-up pointer-events-auto fixed bottom-0 right-0 top-0 z-40 flex flex-col overflow-hidden border-l border-ink-800 bg-ink-900 text-ink-100 shadow-2xl transition-all duration-200 ${
         isExpandedSplit
           ? 'w-[50vw] min-w-[440px] max-w-[800px]'
-          : 'w-[420px] max-w-[calc(100vw-68px)]'
+          : 'w-[380px] max-w-[calc(100vw-68px)]'
       }`;
 
   return (
@@ -339,12 +366,12 @@ export function DossierDrawer({
           </div>
         </div>
       ) : (
-        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-ink-line px-4 py-2.5">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-ink-800 px-4 py-3">
           <div className="min-w-0 flex items-center gap-2">
-            <span className="shrink-0 rounded border border-ink-50/40 bg-ink-50/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-ink-50">
+            <span className="truncate rounded-md border border-ink-700/80 bg-ink-850 px-2 py-0.5 font-mono text-[10.5px] font-semibold text-ink-100">
               {activeStep.label}
             </span>
-            <span className="truncate font-mono text-[10px] text-ink-500">
+            <span className="shrink-0 font-mono text-[10.5px] text-ink-500">
               {response.records.length} leads
             </span>
           </div>
@@ -354,7 +381,7 @@ export function DossierDrawer({
               <button
                 type="button"
                 onClick={() => onLocateCard(selectedNode.id)}
-                className="rounded-lg border border-ink-line bg-ink-950 px-2 py-1 font-mono text-[10px] text-ink-300 hover:border-ink-50/50 hover:text-ink-50"
+                className="rounded-lg border border-ink-800 bg-ink-850 px-2 py-1 font-mono text-[10px] text-ink-300 transition hover:border-ink-700 hover:text-ink-50"
               >
                 Locate
               </button>
@@ -363,7 +390,7 @@ export function DossierDrawer({
               type="button"
               onClick={onToggleExpandSplit}
               title={isExpandedSplit ? 'Dock to standard width' : 'Expand to 50/50 split screen'}
-              className="rounded-lg border border-ink-line bg-ink-950 p-1.5 text-ink-400 hover:border-ink-50/50 hover:text-ink-100"
+              className="rounded-lg border border-ink-800 bg-ink-850 p-1.5 text-ink-400 transition hover:border-ink-700 hover:text-ink-100"
             >
               {isExpandedSplit ? (
                 <Minimize2 className="h-3.5 w-3.5" />
@@ -375,7 +402,7 @@ export function DossierDrawer({
               type="button"
               onClick={onClose}
               title="Close Dossier Drawer (B / Esc)"
-              className="rounded-lg border border-ink-line bg-ink-950 p-1.5 text-ink-400 hover:text-ink-100"
+              className="rounded-lg border border-ink-800 bg-ink-850 p-1.5 text-ink-400 transition hover:border-ink-700 hover:text-ink-100"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -383,45 +410,45 @@ export function DossierDrawer({
         </div>
       )}
 
-      {/* Desktop Sub-Tabs Navigation (mobile uses bottom 4-tab bar) */}
+      {/* Desktop Segmented Pill Tabs (mobile uses bottom 4-tab bar) */}
       {!mobileMode && (
-        <div className="flex shrink-0 items-center gap-1 border-b border-ink-line bg-ink-950/45 px-3 pt-1.5">
+        <div className="flex shrink-0 items-center gap-1.5 border-b border-ink-800 bg-ink-900 px-4 py-2.5">
           <button
             type="button"
             onClick={() => onChangeTab('brief')}
-            className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-semibold transition ${
+            className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[11px] transition ${
               currentTab === 'brief'
-                ? 'border-ink-50 text-ink-50'
-                : 'border-transparent text-ink-400 hover:text-ink-200'
+                ? 'border border-ink-700 bg-ink-850 font-semibold text-ink-50'
+                : 'border border-transparent text-ink-400 hover:text-ink-200'
             }`}
           >
-            <FileText className="h-3.5 w-3.5" />
+            <FileText className="h-3 w-3" />
             Brief
           </button>
 
           <button
             type="button"
             onClick={() => onChangeTab('evidence')}
-            className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-semibold transition ${
+            className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[11px] transition ${
               currentTab === 'evidence'
-                ? 'border-ink-50 text-ink-50'
-                : 'border-transparent text-ink-400 hover:text-ink-200'
+                ? 'border border-ink-700 bg-ink-850 font-semibold text-ink-50'
+                : 'border border-transparent text-ink-400 hover:text-ink-200'
             }`}
           >
-            <Layers className="h-3.5 w-3.5" />
-            Evidence ({response.records.length})
+            <Layers className="h-3 w-3" />
+            Leads ({response.records.length})
           </button>
 
           <button
             type="button"
             onClick={() => onChangeTab('vaults')}
-            className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-semibold transition ${
+            className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[11px] transition ${
               currentTab === 'vaults'
-                ? 'border-ink-50 text-ink-50'
-                : 'border-transparent text-ink-400 hover:text-ink-200'
+                ? 'border border-ink-700 bg-ink-850 font-semibold text-ink-50'
+                : 'border border-transparent text-ink-400 hover:text-ink-200'
             }`}
           >
-            <Vault className="h-3.5 w-3.5" />
+            <Vault className="h-3 w-3" />
             Vaults ({response.deepLinks.length})
           </button>
 
@@ -429,13 +456,13 @@ export function DossierDrawer({
             <button
               type="button"
               onClick={() => onChangeTab('card')}
-              className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-semibold transition ${
+              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[11px] transition ${
                 currentTab === 'card'
-                  ? 'border-ink-200 text-ink-200'
-                  : 'border-transparent text-ink-400 hover:text-ink-200'
+                  ? 'border border-ink-700 bg-ink-850 font-semibold text-ink-50'
+                  : 'border border-transparent text-ink-400 hover:text-ink-200'
               }`}
             >
-              <GitBranch className="h-3.5 w-3.5" />
+              <GitBranch className="h-3 w-3" />
               Card
             </button>
           )}
@@ -972,15 +999,6 @@ export function DossierDrawer({
         {/* TAB 2: ALL EVIDENCE & CHRONOLOGY */}
         {currentTab === 'evidence' && (
           <div className="space-y-4">
-            <TimelineStrip
-              records={response.records}
-              onSelectBucket={(bucket) => {
-                onChangeYearFilter(bucket);
-                onChangeTierFilter('all');
-                onChangeSourceFilter('all');
-                onChangeEntityFilter(null);
-              }}
-            />
             <EvidenceList
               records={response.records}
               graph={response.graph}
@@ -995,6 +1013,10 @@ export function DossierDrawer({
               onSelectEntityFilter={onChangeEntityFilter}
               onClearEntityFilter={() => onChangeEntityFilter(null)}
               onClearYearFilter={() => onChangeYearFilter(null)}
+              onSelectYearBucket={(bucket) => {
+                onChangeYearFilter(bucket);
+                onChangeEntityFilter(null);
+              }}
               onPivotSearch={(q) =>
                 onBranchSearch(q, activeStep.lens, {
                   parentStepId: activeStep.id,
@@ -1002,6 +1024,18 @@ export function DossierDrawer({
                 })
               }
               onTogglePinRecord={onTogglePinRecord}
+              isPlaced={(rec) => isLeadPlaced(activeStep.id, rec.id)}
+              onTogglePlace={(rec) => onTogglePlaceLead(activeStep.id, rec)}
+              onDragLead={(rec, e) => {
+                e.dataTransfer.setData(
+                  LEAD_DRAG_TYPE,
+                  JSON.stringify({ stepId: activeStep.id, recordId: rec.id }),
+                );
+                e.dataTransfer.effectAllowed = 'copy';
+              }}
+              onPlaceTopFromSource={(sid, count) => onPlaceTopFromSource(activeStep.id, sid, count)}
+              recordIdFilter={recordIdFilter}
+              onClearRecordIdFilter={onClearRecordIdFilter}
             />
           </div>
         )}
@@ -1097,6 +1131,28 @@ export function DossierDrawer({
                   <h3 className="mt-2 text-base font-semibold text-ink-100">
                     {selectedNode.label} ({selectedSourceRecords.length})
                   </h3>
+                  {selectedNode.podSources && selectedNode.podSources.length > 0 && (
+                    <div className="mt-2.5 flex flex-wrap gap-1.5">
+                      {selectedNode.podSources.map((src) => (
+                        <button
+                          key={src.sourceId}
+                          type="button"
+                          onClick={() => {
+                            onChangeSourceFilter(src.sourceId);
+                            onChangeTierFilter('all');
+                            onChangeTab('evidence');
+                          }}
+                          title={`Filter Leads tab to ${src.sourceName}`}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-ink-line bg-ink-950 px-2.5 py-0.5 text-[11px] font-medium text-ink-200 transition hover:border-ink-50/50 hover:text-ink-50"
+                        >
+                          <span>{src.sourceName}</span>
+                          <span className="font-mono text-[10px] text-ink-400">
+                            {src.count}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 {selectedSourceAuthors.length > 0 && (
@@ -1127,24 +1183,77 @@ export function DossierDrawer({
                 )}
 
                 <div className="space-y-2">
-                  <p className="text-[10px] font-medium uppercase tracking-wider text-ink-500">
-                    Retrieved Leads
-                  </p>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[10px] font-medium uppercase tracking-wider text-ink-500">
+                      Retrieved Leads
+                    </p>
+                    {selectedNode.sourceId && unplacedSourceCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => onPlaceTopFromSource(activeStep.id, selectedNode.sourceId!, 3)}
+                        title="Put this source's best unplaced leads on the board"
+                        className="inline-flex items-center gap-1 rounded border border-ink-line bg-ink-950 px-2 py-0.5 text-[10px] text-ink-300 hover:border-ink-50/50 hover:text-ink-50"
+                      >
+                        <Plus className="h-3 w-3" />
+                        Place top {Math.min(3, unplacedSourceCount)}
+                      </button>
+                    )}
+                  </div>
                   {selectedSourceRecords.map((rec) => {
                     const idx =
                       response.records.findIndex((r) => r.id === rec.id) + 1;
                     const cardId = resolveNodeId(`rec:${activeStep.id}:${rec.id}`);
                     const safeHref = sanitizeExternalUrl(rec.url) || '#';
+                    const onBoard = isLeadPlaced(activeStep.id, rec.id);
+                    const dragLead = (e: React.DragEvent) => {
+                      e.dataTransfer.setData(
+                        LEAD_DRAG_TYPE,
+                        JSON.stringify({ stepId: activeStep.id, recordId: rec.id }),
+                      );
+                      e.dataTransfer.effectAllowed = 'copy';
+                    };
                     return (
                       <div
                         key={rec.id}
                         className={`rounded-xl border border-ink-line p-3 ${deepCardSurfaceClass}`}
                       >
                         <div className="flex items-center justify-between gap-2 text-[11px] text-ink-400">
-                          <span className="font-mono text-ink-50">
-                            [{idx}] {rec.authors[0] || ''}
+                          <span className="flex min-w-0 items-center gap-1">
+                            <span
+                              draggable
+                              onDragStart={dragLead}
+                              title="Drag onto the board"
+                              className="-ml-1 cursor-grab text-ink-500 hover:text-ink-200 active:cursor-grabbing"
+                            >
+                              <GripVertical className="h-3.5 w-3.5" />
+                            </span>
+                            <span className="truncate font-mono text-ink-50">
+                              [{idx}]{' '}
+                              {selectedNode.podSources
+                                ? rec.sourceName
+                                : rec.authors[0] || ''}
+                            </span>
                           </span>
                           <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => onTogglePlaceLead(activeStep.id, rec)}
+                              draggable
+                              onDragStart={dragLead}
+                              title={
+                                onBoard
+                                  ? 'Take this lead off the board'
+                                  : 'Put this lead on the board, or drag it onto the canvas'
+                              }
+                              className={`inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[10px] ${
+                                onBoard
+                                  ? 'border-ink-50/60 bg-ink-50/20 text-ink-50'
+                                  : 'border-ink-line hover:border-ink-50/50'
+                              }`}
+                            >
+                              {onBoard ? <Check className="h-3 w-3" /> : <Plus className="h-3 w-3" />}
+                              {onBoard ? 'On board' : 'Place'}
+                            </button>
                             {boardNodeIds.has(cardId) && (
                               <button
                                 type="button"
@@ -1377,6 +1486,50 @@ export function DossierDrawer({
                   </div>
                 )}
 
+                {leadHints.length > 0 && (
+                  <div className="space-y-1.5 border-t border-ink-line pt-3">
+                    <p className="text-[10px] font-medium uppercase tracking-wider text-ink-500">
+                      Might connect · your call
+                    </p>
+                    {leadHints.map((hint) => {
+                      const linked = isHintLinked(hint);
+                      return (
+                        <div
+                          key={`${hint.stepId}:${hint.record.id}`}
+                          className="flex items-start justify-between gap-2 rounded border border-ink-line px-2 py-1.5"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate text-[11px] font-medium text-ink-200" title={hint.record.title}>
+                              {hint.record.title}
+                            </p>
+                            <p className="truncate font-mono text-[10px] text-ink-400" title={hint.why}>
+                              {hint.stepId !== activeStep.id ? `Hop ${hint.hopIndex + 1} · ` : ''}
+                              {hint.record.sourceName} · {hint.why}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={linked}
+                            onClick={() => onAcceptHint(hint)}
+                            title={
+                              linked
+                                ? 'Already linked on the board'
+                                : 'Draw a link (places the other lead if it is not out yet)'
+                            }
+                            className={`shrink-0 rounded border px-2 py-0.5 text-[11px] ${
+                              linked
+                                ? 'border-ink-50/40 bg-ink-50/10 text-ink-50'
+                                : 'border-ink-line bg-ink-950 text-ink-300 hover:border-ink-50/50 hover:text-ink-50'
+                            }`}
+                          >
+                            {linked ? 'Linked' : 'Link'}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
                 {connectedEntitiesForSelectedRecord.length > 0 && (
                   <div className="space-y-1.5 border-t border-ink-line pt-3">
                     <p className="text-[10px] font-medium uppercase tracking-wider text-ink-500">
@@ -1391,8 +1544,15 @@ export function DossierDrawer({
                             type="button"
                             onClick={() => {
                               const eid = resolveNodeId(`ent:${activeStep.id}:${ent.id}`);
-                              onSelectCard(eid);
-                              onLocateCard(eid);
+                              if (boardNodeIds.has(eid)) {
+                                onSelectCard(eid);
+                                onLocateCard(eid);
+                                return;
+                              }
+                              // Orbit has no name cards: list the leads that mention it.
+                              onChangeSourceFilter('all');
+                              onChangeEntityFilter(ent);
+                              onChangeTab('evidence');
                             }}
                             className="block w-full rounded border border-ink-50/30 bg-ink-50/5 px-2 py-1 text-left hover:bg-ink-50/15"
                           >

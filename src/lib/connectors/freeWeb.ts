@@ -1,4 +1,6 @@
+import { lookup } from 'node:dns/promises';
 import { FreeWebProvider, SearchLens, SearchRecord } from '@/types/search';
+import { isDisallowedHostname } from '@/lib/security';
 import {
   buildNameOrClause,
   detectOsintTarget,
@@ -30,8 +32,27 @@ export interface FreeWebConfig {
   provider: FreeWebProvider;
   apiKey?: string;
   searxngUrl?: string;
+  /** True when the URL came from a user-supplied header rather than server env. */
+  customSearxng?: boolean;
   deepSocialDork?: boolean;
   hideProviderLabel?: boolean;
+}
+
+async function assertPublicSearxngHost(baseUrl: string): Promise<void> {
+  const host = new URL(baseUrl).hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  if (
+    process.env.NODE_ENV !== 'production' &&
+    (host === 'localhost' || host === '127.0.0.1' || host === '::1')
+  ) {
+    return;
+  }
+  const addresses = await lookup(host, { all: true, verbatim: true });
+  if (
+    addresses.length === 0 ||
+    addresses.some((entry) => isDisallowedHostname(entry.address))
+  ) {
+    throw new Error('Rejected SearXNG URL: host resolves to a private or internal address');
+  }
 }
 
 const PROVIDER_LABEL: Record<Exclude<FreeWebProvider, 'none'>, string> = {
@@ -172,6 +193,10 @@ async function executeProviderSearch(
     const base = normalizeSearxngBase(config.searxngUrl);
     if (!base) return [];
 
+    if (config.customSearxng) {
+      await assertPublicSearxngHost(base);
+    }
+
     const data = await fetchJsonWithTimeout<{
       results?: Array<{
         title?: string;
@@ -183,7 +208,7 @@ async function executeProviderSearch(
     }>(
       // language=all: never let an instance's default language hide regional pages.
       `${base}/search?q=${encodeURIComponent(query)}&format=json&language=all`,
-      {},
+      config.customSearxng ? { redirect: 'manual' } : {},
       timeoutMs,
       ctx?.signal,
     );

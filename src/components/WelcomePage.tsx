@@ -247,8 +247,8 @@ export function WelcomePage({
                       <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ok-dark" />
                       <span>
                         <strong>Full Whiteboard Scale</strong> — Unlimited
-                        multi-hop branching, 16-card/+N expansion, Threads, Matrix
-                        &amp; Timeline
+                        multi-hop branching, Tier-Grouped Radial Pods with inline
+                        source quick-peek, structured Orbit lanes, Matrix &amp; Timeline
                       </span>
                     </li>
                     <li className="flex items-start gap-2">

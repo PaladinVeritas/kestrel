@@ -206,9 +206,9 @@ export function BoardTopBar({
           )}
         </div>
 
-        {/* Top-Right Controls: Hero Status OR Single Unified Brief Pill */}
+        {/* Top-Right Controls: Hero Status OR Single Unified Brief Pill (hidden on desktop while flush Dossier is open) */}
         <div className="pointer-events-auto relative flex flex-wrap items-center gap-1.5">
-          {!isHeroState && activeResponse && (
+          {!isHeroState && activeResponse && !dossierOpen && (
             <button
               type="button"
               onClick={() => toggleDossier()}

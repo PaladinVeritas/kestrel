@@ -22,7 +22,7 @@ const SHORT: Record<LinkVia, string> = {
 
 export const shortReason = (via: LinkVia) => SHORT[via];
 
-/** One-line label for a record-to-record link reason. */
+/** One-line label for a record-to-record link reason (Orbit hints). */
 export function describeConnection(reason: ConnectionReason): string {
   if (reason.kind === 'identifier') return `same ${reason.value}`;
   if (reason.kind === 'citation') {

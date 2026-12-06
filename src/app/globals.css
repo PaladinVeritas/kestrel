@@ -87,9 +87,27 @@ body {
 }
 
 .bg-whiteboard {
-  background-color: #ffffff;
-  background-image: radial-gradient(rgba(0, 0, 0, 0.12) 1px, transparent 1px);
-  background-size: 24px 24px;
+  background-color: #f8fafc;
+  background-image:
+    radial-gradient(ellipse 80% 55% at 50% 0%, rgba(255, 255, 255, 0.96), rgba(248, 250, 252, 0.45) 60%, rgba(226, 232, 240, 0.34) 100%),
+    radial-gradient(rgba(15, 23, 42, 0.085) 1px, transparent 1px);
+  background-size: 100% 100%, 24px 24px;
+  background-attachment: fixed, local;
+}
+
+@keyframes ghostPopIn {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-ghost-in {
+  animation: ghostPopIn 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .animate-trail-flow {
@@ -190,7 +208,8 @@ body {
   .animate-card-drop,
   .animate-glow-drift,
   .animate-step-pulse,
-  .animate-connector-trace {
+  .animate-connector-trace,
+  .animate-ghost-in {
     animation: none;
   }
 }

@@ -334,7 +334,7 @@ const isGenericHost = (host: string) =>
  * Identifiers the connectors already return as structured fields. A shared
  * one ties records together regardless of wording. Free text is not scanned.
  */
-function recordIdentifiers(record: SearchRecord): Map<string, string> {
+export function recordIdentifiers(record: SearchRecord): Map<string, string> {
   const ids = new Map<string, string>(); // key -> display
   const meta = record.metadata ?? {};
   for (const key of ['ein', 'lei', 'qid', 'orcid', 'cik'] as const) {

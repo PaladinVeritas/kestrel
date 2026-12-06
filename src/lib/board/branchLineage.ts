@@ -55,7 +55,7 @@ export function computeBranchLineage(
             }
           }
           for (const se of edges) {
-            if (se.stepId === childInq.stepId && se.kind !== 'cross_hop') {
+            if (se.stepId === childInq.stepId) {
               includeEdge(se);
             }
           }
@@ -74,19 +74,10 @@ export function computeBranchLineage(
       for (const n of nodes) {
         if (n.stepId === focusNode.stepId) nodeIds.add(n.id);
       }
-      // Cards hung straight off the inquiry: sources, or thread heads in Threads.
-      const underInquiry = new Set(
-        edges
-          .filter((e) => e.kind === 'inquiry_source' && e.fromId === focusNode.id)
-          .map((e) => e.toId),
-      );
       for (const e of edges) {
         if (
           e.stepId === focusNode.stepId &&
-          (e.kind === 'inquiry_source' ||
-            e.kind === 'source_record' ||
-            (e.kind === 'entity_record' && underInquiry.has(e.fromId)) ||
-            (e.kind === 'record_link' && e.structural))
+          (e.kind === 'inquiry_source' || e.kind === 'source_record')
         ) {
           includeEdge(e);
         } else if (e.kind === 'trail' && e.toId === focusNode.id) {
@@ -95,85 +86,36 @@ export function computeBranchLineage(
       }
       expandChildHopsFrom(Array.from(nodeIds));
     } else if (focusNode.type === 'source') {
-      const entityIds = new Set<string>();
       const recordIds = new Set<string>();
 
       for (const e of edges) {
         if (e.stepId !== focusNode.stepId) continue;
         if (e.kind === 'inquiry_source' && e.toId === focusNode.id) {
           includeEdge(e);
-        } else if (e.kind === 'source_entity' && e.fromId === focusNode.id) {
-          includeEdge(e);
-          entityIds.add(e.toId);
         } else if (e.kind === 'source_record' && e.fromId === focusNode.id) {
           includeEdge(e);
           recordIds.add(e.toId);
         }
       }
 
-      for (const e of edges) {
-        if (
-          e.stepId === focusNode.stepId &&
-          e.kind === 'entity_record' &&
-          entityIds.has(e.fromId) &&
-          recordIds.has(e.toId)
-        ) {
-          includeEdge(e);
-        }
-      }
-
-      expandChildHopsFrom([focusNode.id, ...entityIds, ...recordIds]);
+      expandChildHopsFrom([focusNode.id, ...recordIds]);
     } else if (focusNode.type === 'entity') {
-      const sourceIds = new Set<string>();
       const recordIds = new Set<string>();
-      const crossEntities = new Set<string>();
 
+      // Matrix and Timeline merge a name across hops, so its records can sit in other hops.
       for (const e of edges) {
-        if (e.kind === 'cross_hop' && (e.fromId === focusNode.id || e.toId === focusNode.id)) {
-          includeEdge(e);
-          crossEntities.add(e.fromId === focusNode.id ? e.toId : e.fromId);
-          continue;
-        }
-        // Matrix and Timeline merge a name across hops, so its records can sit in other hops.
         if (e.kind === 'entity_record' && e.fromId === focusNode.id) {
           includeEdge(e);
           recordIds.add(e.toId);
-          continue;
-        }
-        if (e.stepId !== focusNode.stepId) continue;
-        if (e.kind === 'inquiry_source' && e.toId === focusNode.id) {
-          includeEdge(e);
-        } else if (e.kind === 'source_entity' && e.toId === focusNode.id) {
-          includeEdge(e);
-          sourceIds.add(e.fromId);
         }
       }
 
-      for (const e of edges) {
-        if (e.stepId !== focusNode.stepId) continue;
-        if (e.kind === 'inquiry_source' && sourceIds.has(e.toId)) {
-          includeEdge(e);
-        } else if (
-          e.kind === 'source_record' &&
-          sourceIds.has(e.fromId) &&
-          recordIds.has(e.toId)
-        ) {
-          includeEdge(e);
-        }
-      }
-
-      expandChildHopsFrom([focusNode.id, ...crossEntities, ...recordIds]);
+      expandChildHopsFrom([focusNode.id, ...recordIds]);
     } else if (focusNode.type === 'record') {
       const sourceIds = new Set<string>();
       const entityIds = new Set<string>();
 
       for (const e of edges) {
-        const touches = e.fromId === focusNode.id || e.toId === focusNode.id;
-        // Direct links to other records, in this hop or another one.
-        if ((e.kind === 'record_link' || e.kind === 'cross_hop') && touches) {
-          includeEdge(e);
-          continue;
-        }
         if (e.kind === 'entity_record' && e.toId === focusNode.id) {
           includeEdge(e);
           entityIds.add(e.fromId);
@@ -194,12 +136,6 @@ export function computeBranchLineage(
         }
         if (e.stepId !== focusNode.stepId) continue;
         if (e.kind === 'inquiry_source' && sourceIds.has(e.toId)) {
-          includeEdge(e);
-        } else if (
-          e.kind === 'source_entity' &&
-          sourceIds.has(e.fromId) &&
-          entityIds.has(e.toId)
-        ) {
           includeEdge(e);
         }
       }

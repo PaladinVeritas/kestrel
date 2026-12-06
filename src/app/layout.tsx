@@ -18,6 +18,13 @@ const jetbrainsMono = localFont({
   display: 'swap',
 });
 
+const plusJakartaSans = localFont({
+  src: './fonts/plus-jakarta-sans-latin-var.woff2',
+  weight: '400 700',
+  variable: '--font-board',
+  display: 'swap',
+});
+
 function resolveMetadataBase(): URL | undefined {
   const raw = process.env.NEXT_PUBLIC_SITE_URL?.trim();
   if (!raw) return undefined;
@@ -68,7 +75,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`dark ${plexSans.variable} ${jetbrainsMono.variable}`}
+      className={`dark ${plexSans.variable} ${jetbrainsMono.variable} ${plusJakartaSans.variable}`}
     >
       <body className="min-h-screen bg-ink-950 font-sans text-ink-50 antialiased selection:bg-ink-50 selection:text-ink-950">
         {children}

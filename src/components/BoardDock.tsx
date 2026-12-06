@@ -2,7 +2,8 @@
 
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import { ChevronLeft, ChevronRight, Clock, Focus, GitBranch, LayoutGrid, Map as MapIcon, Maximize2, Minus, MoreHorizontal, Pause, Play, Plus, SlidersHorizontal, Trash2, X } from 'lucide-react';
-import { BoardDensityMode, BoardLayoutMode, BoardNode, TrailStep } from '@/types/search';
+import { BoardLayoutMode, BoardLeadScope, BoardNode, TrailStep } from '@/types/search';
+import { TOP_LEADS_PER_HOP } from '@/lib/board/boardLayout';
 import type { ViewportState } from '@/lib/board/viewport';
 
 export type DockMenu = 'hops' | 'view' | 'more' | null;
@@ -25,9 +26,8 @@ export interface BoardDockProps {
   isolatedBranchId: string | null;
   selectedNode: BoardNode | null;
   setIsolatedBranchId: Dispatch<SetStateAction<string | null>>;
-  handleChangeDensity: (nextDensity: BoardDensityMode) => void;
-  expandedSources: Set<string>;
-  boardDensity: BoardDensityMode;
+  leadScope: BoardLeadScope;
+  handleChangeLeadScope: (next: BoardLeadScope) => void;
   viewportRef: RefObject<ViewportState>;
   zoomBy: (delta: number, durationMs: number) => void;
   fitBounds: (b: { minX: number; minY: number; maxX: number; maxY: number; }, animate?: boolean) => void;
@@ -53,9 +53,8 @@ export function BoardDock({
   isolatedBranchId,
   selectedNode,
   setIsolatedBranchId,
-  handleChangeDensity,
-  expandedSources,
-  boardDensity,
+  leadScope,
+  handleChangeLeadScope,
   viewportRef,
   zoomBy,
   fitBounds,
@@ -122,7 +121,7 @@ export function BoardDock({
                 <div className="grid grid-cols-3 gap-1.5">
                   {(
                     [
-                      { id: 'flow', label: 'Threads', icon: GitBranch },
+                      { id: 'flow', label: 'Orbit', icon: GitBranch },
                       { id: 'matrix', label: 'Matrix', icon: LayoutGrid },
                       { id: 'timeline', label: 'Timeline', icon: Clock },
                     ] as const
@@ -153,39 +152,29 @@ export function BoardDock({
 
               <div className="border-t border-ink-line/60 pt-3">
                 <p className="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-ink-400">
-                  Leads per hop
+                  Matrix &amp; Timeline show
                 </p>
                 <div className="grid grid-cols-2 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => handleChangeDensity('compact')}
-                    title={
-                      expandedSources.size > 0
-                        ? 'Also folds every source you expanded back to 8'
-                        : 'Show the top 8 leads per hop'
-                    }
-                    className={`rounded-lg border px-2 py-1.5 text-xs transition ${
-                      boardDensity === 'compact' && expandedSources.size === 0
-                        ? 'border-ink-50 bg-ink-950 text-ink-50 font-semibold'
-                        : 'border-ink-line bg-ink-950 text-ink-400 hover:text-ink-200'
-                    }`}
-                  >
-                    {boardDensity === 'compact' && expandedSources.size > 0
-                      ? 'Back to 8 leads'
-                      : '8 leads'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleChangeDensity('expanded')}
-                    title="Show up to 16 leads per hop"
-                    className={`rounded-lg border px-2 py-1.5 text-xs transition ${
-                      boardDensity === 'expanded'
-                        ? 'border-ink-50 bg-ink-950 text-ink-50 font-semibold'
-                        : 'border-ink-line bg-ink-950 text-ink-400 hover:text-ink-200'
-                    }`}
-                  >
-                    16 leads
-                  </button>
+                  {(
+                    [
+                      { id: 'placed', label: 'Placed leads', title: 'Only the leads you put on the Orbit board' },
+                      { id: 'top', label: `Top ${TOP_LEADS_PER_HOP} per hop`, title: `Each hop's ${TOP_LEADS_PER_HOP} best-ranked leads` },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => handleChangeLeadScope(opt.id)}
+                      title={opt.title}
+                      className={`rounded-lg border px-2 py-1.5 text-xs transition ${
+                        leadScope === opt.id
+                          ? 'border-ink-50 bg-ink-950 text-ink-50 font-semibold'
+                          : 'border-ink-line bg-ink-950 text-ink-400 hover:text-ink-200'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
                 </div>
               </div>
             </div>
@@ -363,7 +352,7 @@ export function BoardDock({
               <SlidersHorizontal className="h-3.5 w-3.5 text-ink-50" />
               <span>
                 {layoutMode === 'flow'
-                  ? 'Threads'
+                  ? 'Orbit'
                   : layoutMode === 'matrix'
                     ? 'Matrix'
                     : 'Timeline'}

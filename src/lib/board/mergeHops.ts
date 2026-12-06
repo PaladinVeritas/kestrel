@@ -227,7 +227,6 @@ export function appendHiddenEntityEdges(
       kind: 'entity_record',
       color: corroborated ? SIGNAL : INK[500],
       stepId: entity.stepId,
-      weak: !corroborated,
       hidden: true,
     });
   }

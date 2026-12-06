@@ -304,7 +304,31 @@ export interface TrailStep {
 
 export type BoardNodeType = 'inquiry' | 'source' | 'entity' | 'record';
 export type BoardLayoutMode = 'flow' | 'matrix' | 'timeline';
-export type BoardDensityMode = 'compact' | 'expanded';
+/** Which leads Matrix and Timeline show: the ones placed in Orbit, or each hop's best. */
+export type BoardLeadScope = 'placed' | 'top';
+
+export interface TierPodSource {
+  sourceId: SourceId;
+  sourceName: string;
+  count: number;
+  placedCount: number;
+}
+
+export interface TierPodQuietSource {
+  sourceId: SourceId;
+  sourceName: string;
+  reason: 'empty' | 'error' | 'filtered';
+}
+
+export interface WorthPullingChip {
+  id: string;
+  kind: 'entity' | 'identifier';
+  entityId?: string;
+  /** Record IDs matching this chip (used when kind === 'identifier'). */
+  recordIds?: string[];
+  label: string;
+  title: string;
+}
 
 export interface BoardNode {
   id: string;
@@ -326,16 +350,19 @@ export interface BoardNode {
   clusterIndex: number;
   /** Hops (0-based) that found this card, when Matrix/Timeline merged repeats. */
   hopIndexes?: number[];
+  /** Orbit Tier Pod: active sources grouped inside this tier pod. */
+  podSources?: TierPodSource[];
+  /** Orbit Tier Pod: sources in this tier that returned zero usable leads. */
+  podQuietSources?: TierPodQuietSource[];
+  /** Orbit Inquiry Hub: entities/identifiers corroborated across 2+ sources. */
+  worthPulling?: WorthPullingChip[];
 }
 
 export type BoardEdgeKind =
   | 'inquiry_source'
-  | 'source_entity'
   | 'source_record'
   | 'entity_record'
-  | 'trail'
-  | 'cross_hop'
-  | 'record_link';
+  | 'trail';
 
 export interface BoardEdge {
   id: string;
@@ -345,15 +372,8 @@ export interface BoardEdge {
   color: string;
   stepId: string;
   label?: string;
-  /** Bridge edge of an entity seen in only one source: a lead, not a corroborated link. */
-  weak?: boolean;
-  /** Why the two cards are tied (record_link, and thread edges in the Threads layout). */
-  reasons?: ConnectionReason[];
-  strength?: number;
   /** Drawn at rest, not only when a card is focused. Set by the layout. */
   structural?: boolean;
-  /** Run down the left gutter of a stacked column instead of straight across it. */
-  spine?: boolean;
   /** Drives focus and lineage only; the layout shows the tie another way (Matrix/Timeline dots). */
   hidden?: boolean;
 }
@@ -370,8 +390,14 @@ export interface BoardZone {
   clusterIndex?: number;
   kind: 'hop' | 'era';
   hiddenRecordCount?: number;
-  /** Threads layout has no source cards, so the zone header carries their toggles. */
-  sources?: { key: string; name: string; color: string; count: number }[];
+  /** Orbit hop ring, relative to the zone's top-left corner. */
+  ring?: {
+    cx: number;
+    cy: number;
+    r: number;
+    /** Summary of tiers that returned zero hits across all their sources. */
+    emptyTiersSummary?: string;
+  };
   /** Captions placed relative to the zone's top-left corner. */
   labels?: { x: number; y: number; text: string }[];
   /** Name × record dots (Matrix, Timeline), relative to the zone's top-left corner. */
@@ -405,6 +431,14 @@ export interface BoardManualLink {
   fromId: string;
   toId: string;
   label?: string;
+}
+
+/** A lead the user put on the Orbit board; x/y are where it was placed. */
+export interface BoardPlacedLead {
+  stepId: string;
+  recordId: string;
+  x: number;
+  y: number;
 }
 
 export interface BoardSyncPayload {

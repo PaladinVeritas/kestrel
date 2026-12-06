@@ -18,7 +18,7 @@ const PIPELINE_STEPS = [
   { title: 'Sweep', caption: '25 public sources' },
   { title: 'Merge & rank', caption: 'dedupe · corroborate' },
   { title: 'Bridge entities', caption: 'cross-source links' },
-  { title: 'Evidence board', caption: 'Threads · Zones · Timeline' },
+  { title: 'Evidence board', caption: 'tier pods · quick-peek · lanes' },
 ] as const;
 
 const STEP_SECONDS = 2;

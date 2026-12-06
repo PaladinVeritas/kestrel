@@ -80,7 +80,7 @@ function resolveFreeWebConfig(req: NextRequest): FreeWebConfig {
         allowLocalDev: process.env.NODE_ENV !== 'production',
       });
       if (check.ok) {
-        return { provider: 'searxng', searxngUrl: check.url };
+        return { provider: 'searxng', searxngUrl: check.url, customSearxng: true };
       }
       throw new Error(`Rejected SearXNG URL: ${check.reason}`);
     }

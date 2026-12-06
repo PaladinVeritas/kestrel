@@ -34,6 +34,12 @@ export function deriveBranchQueryForNode(
 
   if (node.type === 'source') {
     const base = stepPrompt?.trim();
+    if (node.podSources) {
+      return {
+        query: base || node.label,
+        label: node.label,
+      };
+    }
     const query = base ? `${base} ${node.label}` : node.label;
     return {
       query,

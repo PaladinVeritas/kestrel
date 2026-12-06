@@ -64,11 +64,17 @@ export function useDossierFilters() {
   const [dossierEntityFilter, setDossierEntityFilter] = useState<BridgeEntity | null>(null);
   const [dossierYearFilter, setDossierYearFilter] = useState<TimelineBucket | null>(null);
   const [highlightedRecordIndex, setHighlightedRecordIndex] = useState<number | null>(null);
+  // A shared identifier ("Worth pulling" chip): the records that carry it.
+  const [dossierRecordIdFilter, setDossierRecordIdFilter] = useState<{
+    label: string;
+    ids: Set<string>;
+  } | null>(null);
 
   const resetDossierFilters = useCallback(() => {
     setDossierSourceFilter('all');
     setDossierEntityFilter(null);
     setDossierYearFilter(null);
+    setDossierRecordIdFilter(null);
     setHighlightedRecordIndex(null);
   }, []);
 
@@ -76,6 +82,7 @@ export function useDossierFilters() {
     setDossierSourceFilter(sid);
     setDossierEntityFilter(null);
     setDossierYearFilter(null);
+    setDossierRecordIdFilter(null);
   }, []);
 
   return {
@@ -83,6 +90,8 @@ export function useDossierFilters() {
     setDossierSourceFilter,
     dossierEntityFilter,
     setDossierEntityFilter,
+    dossierRecordIdFilter,
+    setDossierRecordIdFilter,
     dossierYearFilter,
     setDossierYearFilter,
     highlightedRecordIndex,

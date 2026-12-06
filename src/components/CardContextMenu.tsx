@@ -1,7 +1,7 @@
 'use client';
 
 import type { Dispatch, SetStateAction } from 'react';
-import { Bookmark, BookOpen, ExternalLink, Focus, GitBranch, Search, Trash2 } from 'lucide-react';
+import { Bookmark, BookOpen, ExternalLink, Focus, GitBranch, Search, Trash2, X } from 'lucide-react';
 import { sanitizeExternalUrl } from '@/lib/security';
 import type { BoardManualLink, BoardNode, BoardNoteCard, BridgeEntity, SearchLens, SearchRecord, TrailStep } from '@/types/search';
 import type { DossierTab } from './DossierDrawer';
@@ -30,6 +30,8 @@ export interface CardContextMenuProps {
   activeStep: TrailStep | null;
   setNotes: Dispatch<SetStateAction<BoardNoteCard[]>>;
   setManualLinks: Dispatch<SetStateAction<BoardManualLink[]>>;
+  /** Orbit only (every record card there is a placed lead): send it back to its source list. */
+  onRemoveFromBoard?: (node: BoardNode) => void;
 }
 
 export function CardContextMenu({
@@ -49,6 +51,7 @@ export function CardContextMenu({
   activeStep,
   setNotes,
   setManualLinks,
+  onRemoveFromBoard,
 }: CardContextMenuProps) {
   return (
     <>
@@ -110,7 +113,7 @@ export function CardContextMenu({
                 <span>
                   {isolatedBranchId === cardContextMenu.node.id
                     ? 'Exit Branch Focus'
-                    : 'Focus Thread'}
+                    : 'Focus Branch'}
                 </span>
               </button>
 
@@ -162,6 +165,19 @@ export function CardContextMenu({
                       <ExternalLink className="h-3.5 w-3.5 shrink-0 text-ink-50" />
                       <span>Open Source ↗</span>
                     </a>
+                  )}
+                  {onRemoveFromBoard && cardContextMenu.node.type === 'record' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onRemoveFromBoard(cardContextMenu.node!);
+                        setCardContextMenu(null);
+                      }}
+                      className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs hover:bg-ink-950`}
+                    >
+                      <X className="h-3.5 w-3.5 shrink-0 text-ink-50" />
+                      <span>Remove from board</span>
+                    </button>
                   )}
                 </>
               )}

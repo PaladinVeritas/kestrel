@@ -1,5 +1,5 @@
 import type {
-  BoardDensityMode,
+  BoardLeadScope,
   BoardEdge,
   BoardNode,
   BoardZone,
@@ -37,7 +37,7 @@ const BAND_GAP = 40;
 export function buildMatrixLayout(
   trail: TrailStep[],
   views: StepView[],
-  density: BoardDensityMode,
+  scope: BoardLeadScope,
 ): { nodes: BoardNode[]; edges: BoardEdge[]; zones: BoardZone[]; aliases: Record<string, string> } {
   const nodes: BoardNode[] = [];
   const edges: BoardEdge[] = [];
@@ -49,7 +49,7 @@ export function buildMatrixLayout(
   };
 
   const { records, entities, aliases } = mergeHops(views);
-  const columns = entities.slice(0, density === 'compact' ? 14 : 28);
+  const columns = entities.slice(0, scope === 'placed' ? 14 : 28);
 
   const gridX = PAD + REC_W + GRID_GAP;
   const colCenter = (i: number) => gridX + i * COL_W + COL_W / 2;

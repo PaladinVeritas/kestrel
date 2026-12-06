@@ -1,5 +1,5 @@
 import type {
-  BoardDensityMode,
+  BoardLeadScope,
   BoardEdge,
   BoardNode,
   BoardZone,
@@ -99,7 +99,7 @@ const TRAY_PER_COL = 8;
 export function buildTimelineLayout(
   trail: TrailStep[],
   views: StepView[],
-  density: BoardDensityMode,
+  scope: BoardLeadScope,
 ): { nodes: BoardNode[]; edges: BoardEdge[]; zones: BoardZone[]; aliases: Record<string, string> } {
   const nodes: BoardNode[] = [];
   const edges: BoardEdge[] = [];
@@ -198,7 +198,7 @@ export function buildTimelineLayout(
 
     const lanes = entities
       .filter((e) => e.recordNodeIds.some((id) => times.has(id)))
-      .slice(0, density === 'compact' ? 8 : 14);
+      .slice(0, scope === 'placed' ? 8 : 14);
     const lanesByRecord = new Map<string, number[]>();
     lanes.forEach((lane, i) => {
       for (const rid of lane.recordNodeIds) {

@@ -1,8 +1,9 @@
 import {
-  BoardDensityMode,
   BoardLayoutMode,
+  BoardLeadScope,
   BoardManualLink,
   BoardNoteCard,
+  BoardPlacedLead,
   BoardSyncPayload,
   TrailStep,
 } from '@/types/search';
@@ -23,16 +24,18 @@ interface BoardExtrasState {
   offsets: Record<string, { x: number; y: number }>;
   notes: BoardNoteCard[];
   manualLinks: BoardManualLink[];
+  placedLeads: Record<string, BoardPlacedLead>;
   layoutMode: BoardLayoutMode;
-  density?: BoardDensityMode;
+  leadScope: BoardLeadScope;
 }
 
 const DEFAULT_BOARD_EXTRAS: BoardExtrasState = {
   offsets: {},
   notes: [],
   manualLinks: [],
+  placedLeads: {},
   layoutMode: 'flow',
-  density: 'compact',
+  leadScope: 'placed',
 };
 
 export function saveBoardSnapshot(
@@ -116,6 +119,91 @@ export function saveBoardExtras(extras: BoardExtrasState): void {
   }
 }
 
+const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const VALID_NOTE_COLORS = new Set<BoardNoteCard['color']>(['slate', 'amber', 'teal', 'violet']);
+
+// Malformed entries would put NaN coordinates into the layout bounds.
+function sanitizePlacedLeads(raw: unknown): Record<string, BoardPlacedLead> {
+  if (!raw || typeof raw !== 'object') return {};
+  const out: Record<string, BoardPlacedLead> = {};
+  for (const [id, v] of Object.entries(raw as Record<string, Partial<BoardPlacedLead>>)) {
+    if (UNSAFE_KEYS.has(id)) continue;
+    if (
+      v &&
+      typeof v.stepId === 'string' &&
+      typeof v.recordId === 'string' &&
+      Number.isFinite(v.x) &&
+      Number.isFinite(v.y)
+    ) {
+      out[id] = { stepId: v.stepId, recordId: v.recordId, x: v.x!, y: v.y! };
+    }
+  }
+  return out;
+}
+
+function sanitizeOffsets(raw: unknown): Record<string, { x: number; y: number }> {
+  if (!raw || typeof raw !== 'object') return {};
+  const out: Record<string, { x: number; y: number }> = {};
+  for (const [id, v] of Object.entries(raw as Record<string, { x?: unknown; y?: unknown }>)) {
+    if (UNSAFE_KEYS.has(id)) continue;
+    if (v && typeof v === 'object' && Number.isFinite(v.x) && Number.isFinite(v.y)) {
+      out[id] = { x: Number(v.x), y: Number(v.y) };
+    }
+  }
+  return out;
+}
+
+function sanitizeNotes(raw: unknown): BoardNoteCard[] {
+  if (!Array.isArray(raw)) return [];
+  const out: BoardNoteCard[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const n = item as Partial<BoardNoteCard>;
+    if (
+      typeof n.id === 'string' &&
+      n.id.length > 0 &&
+      typeof n.text === 'string' &&
+      Number.isFinite(n.x) &&
+      Number.isFinite(n.y)
+    ) {
+      out.push({
+        id: n.id,
+        text: n.text,
+        x: n.x!,
+        y: n.y!,
+        color: n.color && VALID_NOTE_COLORS.has(n.color) ? n.color : 'amber',
+        createdAt: typeof n.createdAt === 'string' ? n.createdAt : '',
+      });
+    }
+  }
+  return out;
+}
+
+function sanitizeManualLinks(raw: unknown): BoardManualLink[] {
+  if (!Array.isArray(raw)) return [];
+  const out: BoardManualLink[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const ml = item as Partial<BoardManualLink>;
+    if (
+      typeof ml.id === 'string' &&
+      ml.id.length > 0 &&
+      typeof ml.fromId === 'string' &&
+      ml.fromId.length > 0 &&
+      typeof ml.toId === 'string' &&
+      ml.toId.length > 0
+    ) {
+      out.push({
+        id: ml.id,
+        fromId: ml.fromId,
+        toId: ml.toId,
+        ...(typeof ml.label === 'string' ? { label: ml.label } : {}),
+      });
+    }
+  }
+  return out;
+}
+
 export function loadBoardExtras(): BoardExtrasState {
   if (typeof window === 'undefined') return DEFAULT_BOARD_EXTRAS;
   try {
@@ -124,13 +212,24 @@ export function loadBoardExtras(): BoardExtrasState {
     const parsed = JSON.parse(raw) as Partial<Omit<BoardExtrasState, 'layoutMode'>> & {
       layoutMode?: string;
     };
+    const offsets = sanitizeOffsets(parsed.offsets);
+    const placedLeads = sanitizePlacedLeads(parsed.placedLeads);
+    // Placed leads used to be dragged via offsets; they now store live x/y.
+    for (const id of Object.keys(placedLeads)) {
+      const off = offsets[id];
+      if (!off) continue;
+      placedLeads[id] = {
+        ...placedLeads[id],
+        x: placedLeads[id].x + off.x,
+        y: placedLeads[id].y + off.y,
+      };
+      delete offsets[id];
+    }
     return {
-      offsets:
-        parsed.offsets && typeof parsed.offsets === 'object'
-          ? parsed.offsets
-          : {},
-      notes: Array.isArray(parsed.notes) ? parsed.notes : [],
-      manualLinks: Array.isArray(parsed.manualLinks) ? parsed.manualLinks : [],
+      offsets,
+      notes: sanitizeNotes(parsed.notes),
+      manualLinks: sanitizeManualLinks(parsed.manualLinks),
+      placedLeads,
       layoutMode:
         parsed.layoutMode === 'timeline'
           ? 'timeline'
@@ -138,7 +237,7 @@ export function loadBoardExtras(): BoardExtrasState {
             parsed.layoutMode === 'matrix' || parsed.layoutMode === 'zones'
             ? 'matrix'
             : 'flow',
-      density: parsed.density === 'expanded' ? 'expanded' : 'compact',
+      leadScope: parsed.leadScope === 'top' ? 'top' : 'placed',
     };
   } catch {
     return DEFAULT_BOARD_EXTRAS;

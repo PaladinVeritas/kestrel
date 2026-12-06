@@ -1,16 +1,16 @@
 'use client';
 
 import type { Dispatch, SetStateAction } from 'react';
-import { BoardDensityMode, BoardLayoutMode, TrailStep } from '@/types/search';
+import { BoardLayoutMode, BoardLeadScope, TrailStep } from '@/types/search';
 import { Minus, Plus } from 'lucide-react';
+import { TOP_LEADS_PER_HOP } from '@/lib/board/boardLayout';
 
 export interface MobileBoardControlsProps {
   trail: TrailStep[];
   layoutMode: BoardLayoutMode;
   handleChangeLayoutMode: (m: BoardLayoutMode) => void;
-  handleChangeDensity: (nextDensity: BoardDensityMode) => void;
-  boardDensity: BoardDensityMode;
-  expandedSources: Set<string>;
+  leadScope: BoardLeadScope;
+  handleChangeLeadScope: (next: BoardLeadScope) => void;
   zoomBy: (delta: number, durationMs: number) => void;
   setTourActive: Dispatch<SetStateAction<boolean>>;
   fitBounds: (b: { minX: number; minY: number; maxX: number; maxY: number; }, animate?: boolean) => void;
@@ -21,9 +21,8 @@ export function MobileBoardControls({
   trail,
   layoutMode,
   handleChangeLayoutMode,
-  handleChangeDensity,
-  boardDensity,
-  expandedSources,
+  leadScope,
+  handleChangeLeadScope,
   zoomBy,
   setTourActive,
   fitBounds,
@@ -46,46 +45,41 @@ export function MobileBoardControls({
               handleChangeLayoutMode(nextMode);
             }}
             className={`h-7 rounded-lg border px-1.5 font-mono text-[10px] font-medium border-ink-line bg-ink-950 text-ink-50`}
-            title="Cycle board layout (Threads / Matrix / Timeline)"
+            title="Cycle board layout (Orbit / Matrix / Timeline)"
           >
             {layoutMode === 'flow'
-              ? 'Threads'
+              ? 'Orbit'
               : layoutMode === 'matrix'
                 ? 'Matrix'
                 : 'Time'}
           </button>
-          <div
-            role="group"
-            aria-label="Mobile board lead cap"
-            className={`inline-flex h-7 items-center rounded-lg border p-0.5 font-mono text-[10px] font-semibold border-ink-line bg-ink-950`}
-          >
-            <button
-              type="button"
-              onClick={() => handleChangeDensity('compact')}
-              title="Compact 8 leads/hop (resets expanded sources)"
-              className={`h-full rounded px-1.5 transition ${
-                boardDensity === 'compact' && expandedSources.size === 0
-                  ? 'bg-ink-50/20 text-ink-50'
-                  : boardDensity === 'compact' && expandedSources.size > 0
-                    ? 'text-ink-50'
-                    : 'text-ink-400'
-              }`}
+          {/* Orbit always shows placed leads; the scope applies to Matrix and Timeline. */}
+          {layoutMode !== 'flow' && (
+            <div
+              role="group"
+              aria-label="Which leads Matrix and Timeline show"
+              className={`inline-flex h-7 items-center rounded-lg border p-0.5 font-mono text-[10px] font-semibold border-ink-line bg-ink-950`}
             >
-              8{boardDensity === 'compact' && expandedSources.size > 0 ? '↺' : ''}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleChangeDensity('expanded')}
-              title="Expanded 16 leads/hop"
-              className={`h-full rounded px-1.5 transition ${
-                boardDensity === 'expanded'
-                  ? 'bg-ink-50/20 text-ink-50'
-                  : 'text-ink-400'
-              }`}
-            >
-              16
-            </button>
-          </div>
+              {(
+                [
+                  { id: 'placed', label: 'Placed', title: 'Only leads you placed in Orbit' },
+                  { id: 'top', label: 'Top', title: `Each hop's top ${TOP_LEADS_PER_HOP} leads` },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => handleChangeLeadScope(opt.id)}
+                  title={opt.title}
+                  className={`h-full rounded px-1.5 transition ${
+                    leadScope === opt.id ? 'bg-ink-50/20 text-ink-50' : 'text-ink-400'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
           <button
             type="button"
             onClick={() => zoomBy(-0.18, 180)}
