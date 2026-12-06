@@ -81,6 +81,7 @@ export function WelcomePage({
 
           <nav className="hidden items-center divide-x divide-ink-line rounded-lg border border-ink-line bg-ink-950/60 text-xs text-ink-300 md:flex">
             {[
+              ['#walkthrough', 'Walkthrough'],
               ['#modes', 'Modes'],
               ['#platform', 'Platform'],
               ['#faq', 'FAQ'],
@@ -116,6 +117,100 @@ export function WelcomePage({
 
       <main>
         <WelcomeHero />
+
+        {/* Dedicated Orbit Workflow Showcase */}
+        <section id="walkthrough" className="bg-ink-950 py-14">
+          <div className="mx-auto max-w-5xl px-4 sm:px-6">
+            <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+              <div className="max-w-2xl">
+                <p className="font-mono text-[11px] uppercase tracking-wider text-tier-primary-dark">
+                  Orbit Workflow Walkthrough
+                </p>
+                <h2 className="mt-1 text-xl font-semibold tracking-tight text-ink-100 sm:text-2xl">
+                  See a live investigation unfold on the board
+                </h2>
+                <p className="mt-2 text-xs leading-relaxed text-ink-400 sm:text-sm">
+                  One sweep builds tier-grouped radial pods with inline source
+                  quick-peek, deterministic outward lanes, ghost link previews,
+                  and multi-hop branching.
+                </p>
+              </div>
+              <Link
+                href="/app"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-tier-primary-dark/40 bg-tier-primary-dark/10 px-3.5 py-2 text-xs font-semibold text-tier-primary-dark transition hover:border-tier-primary-dark/70 hover:bg-tier-primary-dark/15"
+              >
+                Try it live
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+
+            <div className="overflow-hidden rounded-2xl border border-ink-line bg-ink-900 shadow-[0_0_48px_rgba(45,212,191,0.10)]">
+              <div className="flex items-center justify-between gap-3 border-b border-ink-line bg-ink-900/90 px-4 py-2.5">
+                <div className="flex items-center gap-2">
+                  <span className="h-2.5 w-2.5 rounded-full bg-ink-700" />
+                  <span className="h-2.5 w-2.5 rounded-full bg-ink-700" />
+                  <span className="h-2.5 w-2.5 rounded-full bg-ink-700" />
+                  <span className="ml-2 font-mono text-[11px] text-ink-400">
+                    kestrel · /app — Orbit evidence board
+                  </span>
+                </div>
+                <span className="hidden rounded border border-tier-primary-dark/35 bg-tier-primary-dark/10 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-tier-primary-dark sm:inline-block">
+                  5-step preview
+                </span>
+              </div>
+
+              <img
+                src="/demo/kestrel-orbit-workflow.gif"
+                alt="Kestrel Orbit evidence board 5-step walkthrough showing tier-grouped radial pods, inline source quick-peek, lead placement into outward lanes, ghost link previews, and multi-hop branching"
+                width={1024}
+                height={624}
+                loading="lazy"
+                decoding="async"
+                className="block h-auto w-full bg-ink-950"
+              />
+            </div>
+
+            <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {[
+                {
+                  num: '01',
+                  title: 'Tier-Grouped Pods',
+                  desc: 'Five radial pods with full source names and quiet sources tucked away.',
+                },
+                {
+                  num: '02',
+                  title: 'Quick-Peek & Dossier',
+                  desc: 'Inspect leads inline beside each pod or open the docked Dossier drawer.',
+                },
+                {
+                  num: '03',
+                  title: 'Outward Lanes',
+                  desc: 'Place or drag leads onto structured, non-overlapping lanes as you build.',
+                },
+                {
+                  num: '04',
+                  title: 'Ghost Links & Branch',
+                  desc: 'Preview corroborated links before connecting and branch outward per hop.',
+                },
+              ].map((step) => (
+                <div
+                  key={step.num}
+                  className="rounded-xl border border-ink-line bg-ink-900/50 px-3.5 py-3"
+                >
+                  <p className="flex items-center gap-2 text-xs font-semibold text-ink-100">
+                    <span className="font-mono text-[10px] text-tier-primary-dark">
+                      {step.num}
+                    </span>
+                    {step.title}
+                  </p>
+                  <p className="mt-1 text-[11px] leading-relaxed text-ink-400">
+                    {step.desc}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
 
         {/* 4 Switchable Investigative Modes */}
         <section
@@ -387,6 +482,9 @@ export function WelcomePage({
             <span>· Open Investigative Whiteboard</span>
           </div>
           <div className="flex items-center gap-4">
+            <a href="#walkthrough" className="hover:text-ink-300">
+              Walkthrough
+            </a>
             <a href="#modes" className="hover:text-ink-300">
               Modes
             </a>
