@@ -4,7 +4,6 @@ import type { Dispatch, SetStateAction } from 'react';
 import { Bookmark, BookOpen, ExternalLink, Focus, GitBranch, Search, Trash2, X } from 'lucide-react';
 import { sanitizeExternalUrl } from '@/lib/security';
 import type { BoardManualLink, BoardNode, BoardNoteCard, BridgeEntity, SearchLens, SearchRecord, TrailStep } from '@/types/search';
-import type { DossierTab } from './DossierDrawer';
 
 export interface CardContextMenuState {
   x: number;
@@ -21,7 +20,7 @@ export interface CardContextMenuProps {
   setCardContextMenu: Dispatch<SetStateAction<CardContextMenuState | null>>;
   isolatedBranchId: string | null;
   setSelectedNodeId: Dispatch<SetStateAction<string | null>>;
-  openDossier: (tab: DossierTab) => void;
+  onInspectNode: (node: BoardNode) => void;
   handleTogglePinRecord: (record: SearchRecord) => Promise<void>;
   pinnedIds: Set<string>;
   handleTogglePinEntity: (entity: BridgeEntity) => Promise<void>;
@@ -42,7 +41,7 @@ export function CardContextMenu({
   setCardContextMenu,
   isolatedBranchId,
   setSelectedNodeId,
-  openDossier,
+  onInspectNode,
   handleTogglePinRecord,
   pinnedIds,
   handleTogglePinEntity,
@@ -74,7 +73,7 @@ export function CardContextMenu({
                   {cardContextMenu.node.label}
                 </span>
                 <span className="shrink-0 rounded bg-ink-50/15 px-1.5 py-0.5 font-mono text-[9px] uppercase text-ink-50">
-                  {cardContextMenu.node.type}
+                  {cardContextMenu.node.type === 'source_leaf' ? 'source' : cardContextMenu.node.type === 'source' ? 'tier' : cardContextMenu.node.type}
                 </span>
               </div>
 
@@ -122,7 +121,7 @@ export function CardContextMenu({
                 onClick={() => {
                   const n = cardContextMenu.node!;
                   setSelectedNodeId(n.id);
-                  openDossier(n.type === 'inquiry' ? 'brief' : 'card');
+                  onInspectNode(n);
                   setCardContextMenu(null);
                 }}
                 className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs hover:bg-ink-950`}

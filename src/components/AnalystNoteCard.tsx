@@ -5,7 +5,7 @@ import { X } from 'lucide-react';
 import type { BoardManualLink, BoardNoteCard } from '@/types/search';
 import type { CardContextMenuState } from './CardContextMenu';
 import type { DockMenu } from './BoardDock';
-import { INK, SIGNAL, TIER } from '@/lib/palette';
+import { SIGNAL_DARK, TIER_DARK } from '@/lib/palette';
 
 export const NOTE_COLOR_CYCLE: BoardNoteCard['color'][] = [
   'slate',
@@ -15,10 +15,17 @@ export const NOTE_COLOR_CYCLE: BoardNoteCard['color'][] = [
 ];
 
 const NOTE_COLOR_HEX: Record<BoardNoteCard['color'], string> = {
-  slate: INK[400],
-  amber: SIGNAL,
-  teal: TIER.primary,
-  violet: TIER.archive,
+  slate: '#94A3B8',
+  amber: SIGNAL_DARK,
+  teal: TIER_DARK.primary,
+  violet: TIER_DARK.archive,
+};
+
+const NOTE_SURFACE_CLASS: Record<BoardNoteCard['color'], string> = {
+  slate: 'border-slate-400/30 bg-[#11141C]/92',
+  amber: 'border-amber-400/30 bg-[#22180C]/90',
+  teal: 'border-teal-400/32 bg-[#0A1B1B]/90',
+  violet: 'border-violet-400/32 bg-[#181026]/90',
 };
 
 export const NOTE_SIZE = { width: 236, height: 142 };
@@ -29,7 +36,7 @@ export interface AnalystNoteCardProps {
   note: BoardNoteCard;
   linkSourceId: string | null;
   draggingId: string | null;
-  handleCardMouseDown: (e: ReactMouseEvent, kind: "node" | "note", id: string) => void;
+  handleCardMouseDown: (e: ReactMouseEvent, kind: 'node' | 'note', id: string) => void;
   setHoveredId: Dispatch<SetStateAction<string | null>>;
   setDockMenu: Dispatch<SetStateAction<DockMenu>>;
   setCardContextMenu: Dispatch<SetStateAction<CardContextMenuState | null>>;
@@ -55,6 +62,7 @@ export function AnalystNoteCard({
   const isLinkSrc = linkSourceId === note.id;
   const isDraggingThis = draggingId === note.id;
   const accentHex = NOTE_COLOR_HEX[note.color];
+  const surfaceClass = NOTE_SURFACE_CLASS[note.color] ?? NOTE_SURFACE_CLASS.slate;
 
   return (
     <div
@@ -89,18 +97,18 @@ export function AnalystNoteCard({
         width: NOTE_SIZE.width,
         height: NOTE_SIZE.height,
       }}
-      className={`animate-card-drop absolute z-20 flex flex-col rounded-lg border p-2.5 shadow-sm ${
-        isDraggingThis ? 'z-30 shadow-lg ring-1 ring-ink-950/20' : ''
-      } border-card-line bg-amber-50 text-ink-900 ${isLinkSrc ? 'ring-2 ring-accent border-dashed' : ''} ${
+      className={`animate-card-drop absolute z-20 flex flex-col rounded-[13px] border p-2.5 text-ink-100 shadow-[0_12px_32px_rgba(0,0,0,0.52)] backdrop-blur-md transition-[background-color,border-color,opacity,transform] duration-200 ${surfaceClass} ${
+        isDraggingThis ? 'z-30 ring-1 ring-white/25' : 'hover:-translate-y-px'
+      } ${isLinkSrc ? 'ring-2 ring-accent border-dashed' : ''} ${
         matchesSpot ? 'opacity-100' : 'opacity-25'
       }`}
     >
       <span
         style={{ backgroundColor: accentHex }}
-        className="absolute left-3 right-3 top-0 h-[3px] rounded-b"
+        className="absolute left-3.5 right-3.5 top-0 h-[2.5px] rounded-b"
       />
       <div className="mb-1.5 flex items-center justify-between pt-0.5">
-        <span className="font-mono text-[10px] uppercase tracking-wider text-ink-500 cursor-move">
+        <span className="cursor-move font-mono text-[9.5px] font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">
           Analyst Note
         </span>
         <div className="flex items-center gap-1">
@@ -116,10 +124,10 @@ export function AnalystNoteCard({
                   ),
                 )
               }
-              className={`h-2.5 w-2.5 rounded-full border ${
+              className={`h-2.5 w-2.5 rounded-full border transition-transform ${
                 note.color === c
-                  ? 'border-ink-950 scale-110'
-                  : 'border-transparent opacity-60'
+                  ? 'scale-115 border-white opacity-100'
+                  : 'border-transparent opacity-55 hover:opacity-90'
               }`}
               style={{
                 backgroundColor: NOTE_COLOR_HEX[c],
@@ -139,7 +147,7 @@ export function AnalystNoteCard({
                 ),
               );
             }}
-            className="ml-1 rounded p-0.5 text-ink-500 hover:text-danger"
+            className="ml-1 rounded p-0.5 text-[#8E95A4] transition hover:text-danger-dark"
             title="Delete note"
           >
             <X className="h-3 w-3" />
@@ -159,7 +167,7 @@ export function AnalystNoteCard({
           )
         }
         placeholder="Write hypothesis, observation, or date link..."
-        className={`flex-1 resize-none bg-transparent text-xs leading-relaxed focus:outline-none text-ink-900 placeholder:text-ink-500`}
+        className="flex-1 resize-none bg-transparent text-xs leading-relaxed text-ink-100 placeholder:text-[#71717A] focus:outline-none"
       />
     </div>
   );

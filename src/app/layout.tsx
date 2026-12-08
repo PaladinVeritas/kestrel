@@ -41,7 +41,10 @@ export const metadata: Metadata = {
   description:
     'Federated investigative search across 25 public archives, registries, domains, @handles, FOIA files, and forums — mapped onto one whiteboard.',
   icons: {
-    icon: '/brand/kestrel-mark-128.png',
+    icon: [
+      { url: '/brand/kestrel-mark.svg', type: 'image/svg+xml' },
+      { url: '/brand/kestrel-mark-128.png', sizes: '128x128', type: 'image/png' },
+    ],
     apple: '/brand/kestrel-mark-256.png',
   },
   openGraph: {

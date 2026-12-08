@@ -45,9 +45,9 @@ export const SIGNAL_DARK = '#FBBF24';
 export const STATUS = { ok: '#15803D', warn: '#B45309', danger: '#DC2626' } as const;
 export const STATUS_DARK = { ok: '#4ADE80', warn: '#FBBF24', danger: '#F87171' } as const;
 
-/** White board canvas; chrome around it stays dark. */
-export const BOARD_BG = PAPER;
-export const CARD_BG = PAPER;
-export const CARD_LINE = INK[300];
-export const CARD_LINE_HOVER = INK[500];
+/** Deep obsidian board canvas; chrome around it stays dark. */
+export const BOARD_BG = '#06070A';
+export const CARD_BG = '#0E1016';
+export const CARD_LINE = INK[800];
+export const CARD_LINE_HOVER = INK[600];
 export const ACCENT = TIER_DARK.primary;

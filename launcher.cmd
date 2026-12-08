@@ -29,9 +29,11 @@ echo   9  Free port %PORT% (kill stuck server)
 echo   R  Reinstall dependencies (npm ci)
 echo   O  Open %URL%/app in browser
 echo   S  Start local SearXNG (Docker, 127.0.0.1:8080)
+echo   D  Deploy dry-run ^& server audit (WSL + SSH)
+echo   C  Clean up server leftovers (WSL + SSH)
 echo   Q  Quit
 echo.
-choice /c 123456789ROSQ /n /m "Select: "
+choice /c 123456789ROSDCQ /n /m "Select: "
 set "SEL=%ERRORLEVEL%"
 if "%SEL%"=="1"  goto dev
 if "%SEL%"=="2"  goto typecheck
@@ -45,6 +47,8 @@ if "%SEL%"=="9"  goto freeport
 if "%SEL%"=="10" goto reinstall
 if "%SEL%"=="11" goto open
 if "%SEL%"=="12" goto searxng
+if "%SEL%"=="13" goto deploydry
+if "%SEL%"=="14" goto servercleanup
 goto :eof
 
 :dev
@@ -86,27 +90,9 @@ call :open_when_ready
 goto menu
 
 :deploy
-where wsl >nul 2>&1 || (echo WSL is not installed. Run: wsl --install & pause & goto menu)
-if not exist "scripts\deploy.sh" (
-  echo scripts\deploy.sh is missing.
-  pause
-  goto menu
-)
-if not exist ".env.deploy.local" (
-  echo .env.deploy.local is missing. Create it with:
-  echo   KESTREL_SSH=user@server-ip
-  echo   KESTREL_REMOTE=/var/www/app
-  pause
-  goto menu
-)
-set "DEPLOY_TARGET="
-set "DEPLOY_REMOTE="
-for /f "tokens=1,* delims==" %%a in ('findstr /b /c:"KESTREL_SSH=" .env.deploy.local') do set "DEPLOY_TARGET=%%b"
-for /f "tokens=1,* delims==" %%a in ('findstr /b /c:"KESTREL_REMOTE=" .env.deploy.local') do set "DEPLOY_REMOTE=%%b"
-rem Catch type errors and Next.js bundle/prerender issues before touching the server.
+call :check_deploy_prereqs || goto menu
+rem Fast local gate (Docker on the server runs the full production build before touching live containers).
 call npm run typecheck || (echo. & echo Typecheck FAILED. Nothing was deployed. & pause & goto menu)
-call :ensure_port_free || goto menu
-call npm run build || (echo. & echo Production build FAILED. Nothing was deployed. & pause & goto menu)
 setlocal EnableDelayedExpansion
 echo.
 echo Deploying !CD!
@@ -119,6 +105,31 @@ rem tr strips CRLF in case Git checked the script out with Windows line endings;
 rem process substitution keeps the terminal on stdin for the passphrase and sudo prompts.
 wsl --cd "%CD%" --exec bash -c "bash <(tr -d '\r' < scripts/deploy.sh)"
 if errorlevel 1 (echo. & echo Deploy FAILED. See the output above.) else (echo. & echo Deploy OK.)
+pause
+goto menu
+
+:deploydry
+call :check_deploy_prereqs || goto menu
+setlocal EnableDelayedExpansion
+echo.
+echo Dry-run target: !DEPLOY_TARGET!:!DEPLOY_REMOTE!
+endlocal
+wsl --cd "%CD%" --exec bash -c "bash <(tr -d '\r' < scripts/deploy.sh) --dry-run"
+if errorlevel 1 (echo. & echo Dry-run FAILED. See the output above.) else (echo. & echo Dry-run OK.)
+pause
+goto menu
+
+:servercleanup
+call :check_deploy_prereqs || goto menu
+setlocal EnableDelayedExpansion
+echo.
+echo Server cleanup target: !DEPLOY_TARGET!:!DEPLOY_REMOTE!
+endlocal
+echo Removes dev-only leftovers automatically and prompts before removing .git, data, logs, or deprecated .env.production keys.
+choice /c YN /m "Run server cleanup now"
+if not "%ERRORLEVEL%"=="1" goto menu
+wsl --cd "%CD%" --exec bash -c "bash <(tr -d '\r' < scripts/deploy.sh) --cleanup"
+if errorlevel 1 (echo. & echo Cleanup FAILED. See the output above.) else (echo. & echo Cleanup OK.)
 pause
 goto menu
 
@@ -172,6 +183,26 @@ pause
 goto menu
 
 rem ---------- helpers ----------
+
+:check_deploy_prereqs
+where wsl >nul 2>&1 || (echo WSL is not installed. Run: wsl --install & pause & exit /b 1)
+if not exist "scripts\deploy.sh" (
+  echo scripts\deploy.sh is missing.
+  pause
+  exit /b 1
+)
+if not exist ".env.deploy.local" (
+  echo .env.deploy.local is missing. Create it with:
+  echo   KESTREL_SSH=user@server-ip
+  echo   KESTREL_REMOTE=/var/www/app
+  pause
+  exit /b 1
+)
+set "DEPLOY_TARGET="
+set "DEPLOY_REMOTE="
+for /f "tokens=1,* delims==" %%a in ('findstr /b /c:"KESTREL_SSH=" .env.deploy.local') do set "DEPLOY_TARGET=%%b"
+for /f "tokens=1,* delims==" %%a in ('findstr /b /c:"KESTREL_REMOTE=" .env.deploy.local') do set "DEPLOY_REMOTE=%%b"
+exit /b 0
 
 :start_docker_desktop
 rem Docker Desktop installs per-user or machine-wide; the engine only runs while the app does.

@@ -1,12 +1,13 @@
 'use client';
 
 import type { DragEvent } from 'react';
-import { ArrowUpRight, Check, GripVertical, Plus, X } from 'lucide-react';
+import { ArrowUpRight, Check, FileText, GripVertical, Plus, X } from 'lucide-react';
 import type { CardRect } from '@/lib/board/connectorPath';
 import { LEAD_DRAG_TYPE } from '@/lib/board/orbitLayout';
 import type { ViewportState } from '@/lib/board/viewport';
 import { sanitizeExternalUrl } from '@/lib/security';
-import type { SearchRecord } from '@/types/search';
+import type { PodDirection, SearchRecord, SourceId } from '@/types/search';
+import { SOURCE_ICON } from './boardIcons';
 
 export interface SourcePeekRecordItem {
   record: SearchRecord;
@@ -15,10 +16,12 @@ export interface SourcePeekRecordItem {
 
 export interface SourcePeekPopoverProps {
   stepId: string;
+  sourceId?: SourceId;
   sourceName: string;
   tierColor: string;
   items: SourcePeekRecordItem[];
   podRect: CardRect;
+  podDirection?: PodDirection;
   hubRect?: CardRect;
   placedLeadRects?: CardRect[];
   viewport: ViewportState;
@@ -30,16 +33,18 @@ export interface SourcePeekPopoverProps {
   onClose: () => void;
 }
 
-const POPOVER_W = 320;
+const POPOVER_W = 324;
 const MARGIN = 16;
-const GAP = 12;
+const GAP = 14;
 
 export function SourcePeekPopover({
   stepId,
+  sourceId,
   sourceName,
   tierColor,
   items,
   podRect,
+  podDirection,
   hubRect,
   placedLeadRects = [],
   viewport,
@@ -50,12 +55,13 @@ export function SourcePeekPopover({
   onOpenInDossier,
   onClose,
 }: SourcePeekPopoverProps) {
-  const width = Math.min(POPOVER_W, Math.max(240, hostSize.width - MARGIN * 2));
-  const estHeight = Math.min(416, 92 + Math.max(1, items.length) * 74);
+  const width = Math.min(POPOVER_W, Math.max(248, hostSize.width - MARGIN * 2));
+  const estHeight = Math.min(416, 98 + Math.max(1, items.length) * 74);
 
   const podLeft = podRect.x * viewport.zoom + viewport.x;
   const podRight = (podRect.x + podRect.width) * viewport.zoom + viewport.x;
   const podTop = podRect.y * viewport.zoom + viewport.y;
+  const podBottom = (podRect.y + podRect.height) * viewport.zoom + viewport.y;
   const podCenterX = (podLeft + podRight) / 2;
 
   const hubCenterX = hubRect
@@ -65,36 +71,63 @@ export function SourcePeekPopover({
   const rightX = podRight + GAP;
   const leftX = podLeft - width - GAP;
   const maxX = Math.max(MARGIN, hostSize.width - width - MARGIN);
-  const rightFits = rightX <= maxX;
-  const leftFits = leftX >= MARGIN;
+  const minTop = hostSize.height > 480 ? 64 : MARGIN;
+  const bottomClearance = hostSize.height > 540 ? 136 : MARGIN;
+  const maxTop = Math.max(minTop, hostSize.height - estHeight - bottomClearance);
 
-  // Choose left or right side opposite placed leads / Inquiry Hub center.
-  let preferRight = true;
-  if (podCenterX < hubCenterX - 20) {
-    preferRight = false;
-  } else if (podCenterX > hubCenterX + 20) {
-    preferRight = true;
-  } else if (placedLeadRects.length > 0) {
-    const avgLeadCenterX =
-      placedLeadRects.reduce(
-        (sum, r) => sum + (r.x + r.width / 2) * viewport.zoom + viewport.x,
-        0,
-      ) / placedLeadRects.length;
-    preferRight = avgLeadCenterX < podCenterX;
+  let rawLeft: number;
+  let rawTop: number;
+
+  if (podDirection === 'top') {
+    rawLeft = podCenterX - width / 2;
+    const aboveTop = podTop - estHeight - GAP;
+    if (aboveTop >= minTop) {
+      rawTop = aboveTop;
+    } else {
+      rawTop = Math.min(maxTop, podBottom + GAP);
+    }
+  } else if (podDirection === 'bottom') {
+    rawLeft = podCenterX - width / 2;
+    const belowTop = podBottom + GAP;
+    if (belowTop <= maxTop) {
+      rawTop = belowTop;
+    } else {
+      rawTop = Math.max(minTop, podTop - estHeight - GAP);
+    }
   } else {
-    preferRight = hostSize.width - podRight >= podLeft;
+    let preferRight = true;
+    if (podDirection === 'left') {
+      preferRight = false;
+    } else if (podDirection === 'right') {
+      preferRight = true;
+    } else if (podCenterX < hubCenterX - 20) {
+      preferRight = false;
+    } else if (podCenterX > hubCenterX + 20) {
+      preferRight = true;
+    } else if (placedLeadRects.length > 0) {
+      const avgLeadCenterX =
+        placedLeadRects.reduce(
+          (sum, r) => sum + (r.x + r.width / 2) * viewport.zoom + viewport.x,
+          0,
+        ) / placedLeadRects.length;
+      preferRight = avgLeadCenterX < podCenterX;
+    } else {
+      preferRight = hostSize.width - podRight >= podLeft;
+    }
+
+    const rightFits = rightX <= maxX;
+    const leftFits = leftX >= MARGIN;
+    rawLeft = preferRight ? rightX : leftX;
+    if (preferRight && !rightFits && leftFits) rawLeft = leftX;
+    else if (!preferRight && !leftFits && rightFits) rawLeft = rightX;
+    rawTop = podTop - 16;
   }
 
-  let rawLeft = preferRight ? rightX : leftX;
-  if (preferRight && !rightFits && leftFits) rawLeft = leftX;
-  else if (!preferRight && !leftFits && rightFits) rawLeft = rightX;
-
   const left = Math.round(Math.min(Math.max(MARGIN, rawLeft), maxX));
-  const minTop = hostSize.height > 480 ? 64 : MARGIN;
-  const maxTop = Math.max(minTop, hostSize.height - estHeight - MARGIN);
-  const top = Math.round(Math.min(Math.max(minTop, podTop - 4), maxTop));
+  const top = Math.round(Math.min(Math.max(minTop, rawTop), maxTop));
 
   const unplacedCount = items.filter(({ record }) => !isLeadPlaced(record.id)).length;
+  const HeaderIcon = sourceId ? SOURCE_ICON[sourceId] ?? FileText : FileText;
 
   const handleDragStart = (rec: SearchRecord, e: DragEvent) => {
     e.stopPropagation();
@@ -117,32 +150,34 @@ export function SourcePeekPopover({
         left,
         top,
         width,
-        borderColor: `${tierColor}59`,
-        boxShadow: `0 18px 46px rgba(15, 23, 42, 0.16), 0 0 0 1px ${tierColor}18`,
+        borderColor: `${tierColor}55`,
+        boxShadow: `0 24px 60px rgba(0, 0, 0, 0.72), 0 0 0 1px ${tierColor}18, inset 0 1px 0 rgba(255, 255, 255, 0.06)`,
       }}
-      className="animate-ghost-in pointer-events-auto absolute z-40 overflow-hidden rounded-2xl border bg-white/[0.98] text-ink-900 backdrop-blur-md"
+      className="animate-ghost-in pointer-events-auto absolute z-40 overflow-hidden rounded-2xl border bg-[#0D1017]/[0.96] text-ink-100 backdrop-blur-xl"
     >
+      {/* Top tier accent hairline */}
+      <div style={{ backgroundColor: tierColor }} className="h-[2px] w-full" />
+
       {/* Header */}
       <div
         style={{
-          background: `linear-gradient(180deg, ${tierColor}10, rgba(255, 255, 255, 0))`,
+          background: `linear-gradient(180deg, ${tierColor}18, rgba(13, 16, 23, 0))`,
         }}
-        className="flex items-center justify-between gap-2 border-b border-ink-200/80 px-3 py-2.5"
+        className="flex items-center justify-between gap-2 border-b border-white/[0.08] px-3 py-2.5"
       >
-        <div className="flex min-w-0 items-center gap-1.5">
-          <span
-            style={{ backgroundColor: tierColor }}
-            className="h-2.5 w-2.5 shrink-0 rounded-full"
-          />
-          <span className="truncate text-xs font-bold text-ink-950" title={sourceName}>
+        <div className="flex min-w-0 items-center gap-2">
+          <span style={{ color: tierColor }} className="shrink-0">
+            <HeaderIcon className="h-3.5 w-3.5" strokeWidth={2} />
+          </span>
+          <span className="truncate text-xs font-bold text-white" title={sourceName}>
             {sourceName}
           </span>
           <span
             style={{
-              backgroundColor: `${tierColor}1A`,
+              backgroundColor: `${tierColor}22`,
               color: tierColor,
             }}
-            className="shrink-0 whitespace-nowrap rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold"
+            className="shrink-0 whitespace-nowrap rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums"
           >
             {items.length} lead{items.length === 1 ? '' : 's'}
           </span>
@@ -155,10 +190,10 @@ export function SourcePeekPopover({
               onClick={() => onPlaceTop(Math.min(3, unplacedCount))}
               style={{
                 borderColor: `${tierColor}55`,
-                backgroundColor: `${tierColor}12`,
+                backgroundColor: `${tierColor}18`,
                 color: tierColor,
               }}
-              className="whitespace-nowrap rounded-lg border px-2 py-0.5 font-mono text-[10px] font-semibold transition hover:opacity-90"
+              className="whitespace-nowrap rounded-lg border px-2 py-0.5 font-mono text-[10px] font-semibold transition hover:brightness-110"
             >
               Place top {Math.min(3, unplacedCount)}
             </button>
@@ -167,7 +202,7 @@ export function SourcePeekPopover({
             type="button"
             aria-label="Close source preview"
             onClick={onClose}
-            className="rounded-lg p-1 text-ink-500 transition-colors hover:bg-ink-100 hover:text-ink-950"
+            className="rounded-lg p-1 text-[#8E95A4] transition-colors hover:bg-white/[0.08] hover:text-white"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -197,35 +232,35 @@ export function SourcePeekPopover({
               style={
                 placed
                   ? {
-                      borderColor: `${tierColor}66`,
-                      backgroundColor: `${tierColor}08`,
+                      borderColor: `${tierColor}55`,
+                      backgroundColor: `${tierColor}12`,
                     }
                   : undefined
               }
               className={`group flex cursor-grab items-start justify-between gap-2 rounded-xl border p-2 transition-colors active:cursor-grabbing ${
                 placed
                   ? ''
-                  : 'border-ink-200/80 bg-white hover:border-ink-300 hover:bg-ink-50/60'
+                  : 'border-white/[0.08] bg-white/[0.025] hover:border-white/[0.16] hover:bg-white/[0.05]'
               }`}
             >
               <div className="flex min-w-0 flex-1 items-start gap-1">
                 <span
                   title="Drag onto board"
-                  className="mt-0.5 shrink-0 text-ink-300 group-hover:text-ink-500"
+                  className="mt-0.5 shrink-0 text-ink-600 group-hover:text-ink-400"
                 >
                   <GripVertical className="h-3.5 w-3.5" />
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-start gap-1">
-                    <p className="line-clamp-2 text-[11px] font-semibold leading-snug text-ink-900">
-                      <span className="mr-1 font-mono text-[10px] font-semibold text-ink-500">
+                    <p className="line-clamp-2 text-[11px] font-semibold leading-snug text-ink-50">
+                      <span className="mr-1 font-mono text-[10px] font-semibold text-[#8E95A4]">
                         [{globalIndex}]
                       </span>
                       {record.title}
                     </p>
                   </div>
                   {dateSnippet && (
-                    <p className="mt-0.5 line-clamp-1 text-[10px] leading-tight text-ink-500">
+                    <p className="mt-0.5 line-clamp-1 text-[10px] leading-tight text-[#8E95A4]">
                       {dateSnippet}
                     </p>
                   )}
@@ -241,7 +276,7 @@ export function SourcePeekPopover({
                     title="Open source URL"
                     onMouseDown={(e) => e.stopPropagation()}
                     onClick={(e) => e.stopPropagation()}
-                    className="rounded-md p-1 text-ink-400 transition-colors hover:bg-ink-100 hover:text-ink-900"
+                    className="rounded-md p-1 text-[#8E95A4] transition-colors hover:bg-white/[0.08] hover:text-white"
                   >
                     <ArrowUpRight className="h-3 w-3" />
                   </a>
@@ -261,10 +296,10 @@ export function SourcePeekPopover({
                         }
                       : undefined
                   }
-                  className={`inline-flex items-center gap-0.5 whitespace-nowrap rounded-lg border px-2 py-1 font-mono text-[10px] font-semibold transition ${
+                  className={`inline-flex items-center gap-0.5 whitespace-nowrap rounded-lg border px-2 py-1 font-mono text-[10px] transition ${
                     placed
-                      ? 'text-white shadow-sm hover:opacity-90'
-                      : 'border-ink-300 bg-ink-50 text-ink-800 hover:border-ink-500 hover:bg-white'
+                      ? 'font-bold text-[#06070A] shadow-sm hover:brightness-110'
+                      : 'border-white/[0.14] bg-white/[0.05] font-semibold text-ink-100 hover:border-white/30 hover:bg-white/[0.1]'
                   }`}
                 >
                   {placed ? (
@@ -284,7 +319,7 @@ export function SourcePeekPopover({
       </div>
 
       {/* Footer */}
-      <div className="flex items-center justify-between gap-2 border-t border-ink-200/80 bg-ink-50 px-3 py-2">
+      <div className="flex items-center justify-between gap-2 border-t border-white/[0.08] bg-white/[0.02] px-3 py-2">
         <span className="font-mono text-[9.5px] text-ink-500">
           Drag any row onto board
         </span>
@@ -294,7 +329,7 @@ export function SourcePeekPopover({
           style={{ color: tierColor }}
           className="text-[10.5px] font-semibold hover:underline"
         >
-          Open in Dossier →
+          Open in Files →
         </button>
       </div>
     </div>

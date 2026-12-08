@@ -302,10 +302,13 @@ export interface TrailStep {
   spawnedFromLabel?: string;
 }
 
-export type BoardNodeType = 'inquiry' | 'source' | 'entity' | 'record';
-export type BoardLayoutMode = 'flow' | 'matrix' | 'timeline';
-/** Which leads Matrix and Timeline show: the ones placed in Orbit, or each hop's best. */
-export type BoardLeadScope = 'placed' | 'top';
+export type BoardNodeType = 'inquiry' | 'source' | 'source_leaf' | 'entity' | 'record';
+export type PodDirection = 'top' | 'right' | 'bottom' | 'left';
+export type ConstellationDepth = 'icons' | 'sources' | 'stars';
+export type WorkspaceSheetTab = 'files' | 'timeline' | 'brief' | 'vaults';
+export type WorkspaceSheetSize = 'full' | 'peek';
+/** Which leads Files and Timeline show: all deduplicated leads across hops, or only Orbit-placed leads. */
+export type AddonScope = 'all' | 'placed';
 
 export interface TierPodSource {
   sourceId: SourceId;
@@ -348,18 +351,27 @@ export interface BoardNode {
   recordIndex?: number;
   count?: number;
   clusterIndex: number;
-  /** Hops (0-based) that found this card, when Matrix/Timeline merged repeats. */
+  /** Hops (0-based) that found this card when merged across hops. */
   hopIndexes?: number[];
-  /** Orbit Tier Pod: active sources grouped inside this tier pod. */
+  /** Orbit Tier Medallion: active sources grouped under this tier. */
   podSources?: TierPodSource[];
-  /** Orbit Tier Pod: sources in this tier that returned zero usable leads. */
+  /** Orbit Tier Medallion: sources in this tier that returned zero usable leads. */
   podQuietSources?: TierPodQuietSource[];
+  /** Outward quadrant direction of this tier medallion, source leaf, or placed lead. */
+  podDirection?: PodDirection;
+  /** Orbit Tier Medallion: whether its directional source leaves are currently collapsed. */
+  podCollapsed?: boolean;
+  /** Orbit Source Leaf: parent Tier Medallion node id. */
+  parentPodId?: string;
+  /** Orbit Source Leaf: count of leads from this source currently placed on the board. */
+  placedCount?: number;
   /** Orbit Inquiry Hub: entities/identifiers corroborated across 2+ sources. */
   worthPulling?: WorthPullingChip[];
 }
 
 export type BoardEdgeKind =
   | 'inquiry_source'
+  | 'tier_source'
   | 'source_record'
   | 'entity_record'
   | 'trail';
@@ -374,7 +386,7 @@ export interface BoardEdge {
   label?: string;
   /** Drawn at rest, not only when a card is focused. Set by the layout. */
   structural?: boolean;
-  /** Drives focus and lineage only; the layout shows the tie another way (Matrix/Timeline dots). */
+  /** Drives focus and lineage only without rendering a visible edge. */
   hidden?: boolean;
 }
 
@@ -388,24 +400,19 @@ export interface BoardZone {
   width: number;
   height: number;
   clusterIndex?: number;
-  kind: 'hop' | 'era';
-  hiddenRecordCount?: number;
+  kind: 'hop';
   /** Orbit hop ring, relative to the zone's top-left corner. */
   ring?: {
     cx: number;
     cy: number;
     r: number;
+    /** Ring 2 (Source orbs) radius when depth includes sources. */
+    r2?: number;
+    /** Ring 3 (first Lead Star arc) radius when depth includes stars. */
+    r3?: number;
     /** Summary of tiers that returned zero hits across all their sources. */
     emptyTiersSummary?: string;
   };
-  /** Captions placed relative to the zone's top-left corner. */
-  labels?: { x: number; y: number; text: string }[];
-  /** Name × record dots (Matrix, Timeline), relative to the zone's top-left corner. */
-  cells?: { x: number; y: number; color: string; entityId: string; recordId: string }[];
-  /** Horizontal row guides, relative to the zone's top-left corner. */
-  rows?: { y: number; height: number; recordId: string }[];
-  /** Vertical column guides (x of the column centre), relative to the zone's left edge. */
-  columns?: { x: number; entityId: string }[];
 }
 
 export interface BoardLayoutData {
@@ -413,8 +420,6 @@ export interface BoardLayoutData {
   edges: BoardEdge[];
   zones: BoardZone[];
   bounds: { minX: number; minY: number; maxX: number; maxY: number };
-  /** Ids of merged repeats → the card that stands for them (Matrix, Timeline). */
-  aliases?: Record<string, string>;
 }
 
 export interface BoardNoteCard {

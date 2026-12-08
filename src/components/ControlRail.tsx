@@ -18,7 +18,6 @@ import {
   SearchLens,
   SourceId,
   SourceStatus,
-  TrailStep,
 } from '@/types/search';
 import type { ReferralUrls } from '@/lib/supportConfig';
 import type { HealthStore } from '@/lib/sourceHealth';
@@ -27,6 +26,7 @@ import { RailEnginesPanel } from './RailEnginesPanel';
 import { RailCasesPanel } from './RailCasesPanel';
 import { RailHistoryPanel } from './RailHistoryPanel';
 import { RailDisplayPanel } from './RailDisplayPanel';
+import { KestrelMark } from './KestrelMark';
 
 export type RailCategory =
   | 'sources'
@@ -72,11 +72,7 @@ interface ControlRailProps {
   onDeleteCase: (caseId: string) => Promise<void>;
   onPivotQuery: (query: string) => void;
 
-  // History & Trail
-  trail: TrailStep[];
-  activeStepIndex: number;
-  onSelectTrailStep: (idx: number) => void;
-  onPruneTrailStep: (stepId: string) => void;
+  // Search History (active hops live in the bottom merged dock)
   recentPrompts: string[];
   onRunPrompt: (query: string) => void;
   onClearHistory: () => void;
@@ -98,7 +94,7 @@ const RAIL_NAV: Array<{
   { id: 'sources', label: 'Sources & Modes', icon: Layers },
   { id: 'engines', label: 'AI & Web Engines', icon: Cpu },
   { id: 'cases', label: 'Case Files', icon: FolderOpen },
-  { id: 'history', label: 'Trail & History', icon: History },
+  { id: 'history', label: 'Search History', icon: History },
   { id: 'display', label: 'Display & Board', icon: SlidersHorizontal },
 ];
 
@@ -126,10 +122,6 @@ export function ControlRail({
   onRemoveCaseItem,
   onDeleteCase,
   onPivotQuery,
-  trail,
-  activeStepIndex,
-  onSelectTrailStep,
-  onPruneTrailStep,
   recentPrompts,
   onRunPrompt,
   onClearHistory,
@@ -322,13 +314,9 @@ export function ControlRail({
               type="button"
               onClick={onReturnHome}
               title="Kestrel: return home"
-              className="mb-1 flex h-8 w-8 items-center justify-center overflow-hidden rounded-lg border border-ink-line bg-ink-950 transition hover:border-accent/60"
+              className="mb-1 flex h-8 w-8 items-center justify-center rounded-lg border border-ink-line bg-ink-950 transition hover:border-accent/60"
             >
-              <img
-                src="/brand/kestrel-mark-128.png"
-                alt="Kestrel"
-                className="h-full w-full object-cover"
-              />
+              <KestrelMark className="h-5 w-5" />
             </button>
 
             {RAIL_NAV.map((item) => {
@@ -339,8 +327,8 @@ export function ControlRail({
                   ? `${enabledSourceCount}`
                   : item.id === 'cases' && totalPinned > 0
                     ? `${totalPinned}`
-                    : item.id === 'history' && trail.length > 0
-                      ? `${trail.length}`
+                    : item.id === 'history' && recentPrompts.length > 0
+                      ? `${recentPrompts.length}`
                       : null;
 
               return (
@@ -474,10 +462,6 @@ export function ControlRail({
 
             {activeCategory === 'history' && (
               <RailHistoryPanel
-                trail={trail}
-                activeStepIndex={activeStepIndex}
-                onSelectTrailStep={onSelectTrailStep}
-                onPruneTrailStep={onPruneTrailStep}
                 recentPrompts={recentPrompts}
                 onRunPrompt={onRunPrompt}
                 onClearHistory={onClearHistory}

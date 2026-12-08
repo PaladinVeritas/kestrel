@@ -40,7 +40,6 @@ export async function searchGdelt(
   query: string,
   lens: SearchLens,
   ctx?: ConnectorRunContext,
-  rawPrompt?: string,
 ): Promise<SearchRecord[]> {
   // Pass-through apart from GDELT's own syntax limits: only plain ASCII words,
   // quotes and hyphens are kept (existing behaviour, unverified against the API).

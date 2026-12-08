@@ -8,7 +8,7 @@ Kestrel is a federated investigative search app: one prompt sweeps 25 public sou
 - `npm run typecheck`: `tsc --noEmit`, the main correctness gate. There is no linter and no test suite.
 - `npm run build`: production build. Run it after touching anything imported by both client and server (it catches server-only imports leaking into the client bundle).
 
-Stack: Next.js 15 App Router, React 19, TypeScript strict, Tailwind 3. Not a git repo.
+Stack: Next.js 15 App Router, React 19, TypeScript strict, Tailwind 3.
 
 ## Search flow
 

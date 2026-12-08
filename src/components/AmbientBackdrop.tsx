@@ -8,8 +8,8 @@ interface AmbientBackdropProps {
 }
 
 /**
- * Quiet, zero-CPU architectural dot grid with a subtle top vignette.
- * Replaces continuous canvas animation loops for cleaner focus and battery life.
+ * Quiet, zero-CPU architectural 64px hairline grid with soft radial edge mask
+ * matching the Intelligence Dossier gateway.
  */
 export default function AmbientBackdrop({
   dimmed = false,
@@ -18,25 +18,11 @@ export default function AmbientBackdrop({
   return (
     <div
       aria-hidden="true"
-      className={`pointer-events-none fixed inset-0 z-0 overflow-hidden transition-opacity duration-500 ${
-        paused ? 'opacity-20' : dimmed ? 'opacity-30' : 'opacity-75'
+      className={`pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[#050507] transition-opacity duration-500 ${
+        paused ? 'opacity-20' : dimmed ? 'opacity-30' : 'opacity-100'
       }`}
     >
-      <div
-        className="absolute inset-0"
-        style={{
-          backgroundImage:
-            'radial-gradient(rgba(250, 250, 250, 0.12) 1px, transparent 1px)',
-          backgroundSize: '26px 26px',
-        }}
-      />
-      <div
-        className="absolute inset-0"
-        style={{
-          background:
-            'radial-gradient(ellipse 68% 44% at 50% 18%, rgba(250, 250, 250, 0.03), transparent 72%)',
-        }}
-      />
+      <div className="bg-dossier-grid absolute inset-0" />
     </div>
   );
 }

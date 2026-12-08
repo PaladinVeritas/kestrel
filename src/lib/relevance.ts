@@ -148,7 +148,7 @@ function containsExactHandle(rawText: string, handle: string): boolean {
   ) {
     return true;
   }
-  // Allow separator variants (petarbacic_photography <-> petarbacic.photography / - / glued)
+  // Allow separator variants (user_name <-> user.name / - / glued)
   // while STILL rejecting space/colon splits ("ARTEMIS: 99%", "Gov. Schwarzenegger")
   if (/[._-]/.test(foldedHandle)) {
     const parts = foldedHandle.split(/[._-]+/).filter(Boolean);
@@ -180,7 +180,7 @@ function containsTerm(normalizedText: string, compactText: string, term: string)
     const stemRe = new RegExp(`(?:^|\\s)${escaped}[a-z]{0,5}(?:$|\\s)`);
     if (stemRe.test(normalizedText)) return true;
 
-    // Bounded European/Slavic noun case-ending inflection matching (e.g. Nikica -> Nikice/Nikici, Zovko -> Zovka)
+    // Bounded European/Slavic noun case-ending inflection matching (e.g. Marko -> Marka/Marku, Luka -> Luke)
     if (term.length >= 5 && /[aeio]$/.test(term)) {
       const stem = term.slice(0, -1);
       if (stem.length >= 4) {
@@ -374,8 +374,8 @@ const CONSONANT_CASE_ENDINGS = ['a', 'u', 'e', 'i', 'om', 'em', 'ima', 'ovi'];
 
 /**
  * Fixed list of accepted spellings for one normalized query word: plurals and
- * South Slavic case endings (Nikica→Nikice, Bačić→Bačića), never open-ended
- * wildcards, so zovko cannot match zovkovic.
+ * South Slavic case endings (Luka→Luke, Kovač→Kovača), never open-ended
+ * wildcards, so petrov cannot match petrovic.
  */
 function buildTermForms(term: string): Set<string> {
   const forms = new Set([term, `${term}s`, `${term}es`]);
@@ -384,7 +384,7 @@ function buildTermForms(term: string): Set<string> {
     for (const end of VOWEL_CASE_ENDINGS) forms.add(stem + end);
   } else if (term.length >= 4 && /[b-df-hj-np-tv-z]$/.test(term)) {
     for (const end of CONSONANT_CASE_ENDINGS) forms.add(term + end);
-    // Fleeting a: the final -a- drops before an ending (Petar→Petra, Aleksandar→Aleksandra).
+    // Fleeting a: the final -a- drops before an ending (Marek→Marka, Pavel→Pavla).
     if (term.length >= 5 && /[b-df-hj-np-tv-z]a[b-df-hj-np-tv-z]$/.test(term)) {
       const stem = term.slice(0, -2) + term.slice(-1);
       for (const end of CONSONANT_CASE_ENDINGS) forms.add(stem + end);
@@ -397,7 +397,7 @@ function tokensOf(text: string): string[] {
   return normalizeForMatch(text).split(' ').filter(Boolean);
 }
 
-/** Context-word match: existing loose match, or any accepted form (Neum→Neuma). */
+/** Context-word match: existing loose match, or any accepted form (grad→grada). */
 function matchesContextTerm(normFull: string, compactFull: string, term: string): boolean {
   if (containsTerm(normFull, compactFull, term)) return true;
   const forms = buildTermForms(term);

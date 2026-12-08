@@ -4,6 +4,8 @@ import type {
   BoardNode,
   BoardPlacedLead,
   BoardZone,
+  ConstellationDepth,
+  PodDirection,
   SearchRecord,
   SourceId,
   SourceTier,
@@ -14,28 +16,26 @@ import type {
 } from '@/types/search';
 import { normalizeEntityKey, recordIdentifiers } from '@/lib/connections';
 import { truncateText } from '@/lib/connectors/http';
-import { SIGNAL, TIER } from '@/lib/palette';
+import { SIGNAL_DARK, TIER_DARK } from '@/lib/palette';
 import { TIER_META } from '@/lib/sourcesMeta';
 import { resolveSpawnNodeId } from './mergeHops';
 
-const HEADER_H = 56;
+const HEADER_H = 62;
 const INQ_W = 248;
-const POD_W_MIN = 244;
-const POD_W_MULTI_MIN = 256;
-const POD_W_MAX = 292;
-const MIN_ORBIT_R = 210;
-const ORBIT_R_STEP = 8;
-const MAX_ORBIT_R = 960;
-const POD_PAIR_PAD = 28;
-const ZONE_PAD = 24;
-const HOP_GAP = 96;
-const LEAD_W = 240;
-const LEAD_H = 94;
+const MED_SIZE = 46;
+const SRC_SIZE = 36;
+const STAR_SIZE = 32;
+const MIN_STAR_CHORD = 114;
+const ZONE_PAD = 64;
+const HOP_GAP = 108;
 
 export const POD_CLEARANCE_PAD = 32;
-export const LEAD_SIZE = { width: LEAD_W, height: LEAD_H };
+export const LEAD_SIZE = { width: STAR_SIZE, height: STAR_SIZE };
 export const leadNodeId = (stepId: string, recordId: string) => `rec:${stepId}:${recordId}`;
 export const tierPodNodeId = (stepId: string, tier: SourceTier) => `src:${stepId}:tier:${tier}`;
+export const sourceLeafNodeId = (stepId: string, tier: SourceTier, sourceId: SourceId) =>
+  `leaf:${stepId}:${tier}:${sourceId}`;
+export const tierCollapseKey = (stepId: string, tier: SourceTier) => `${stepId}:${tier}`;
 /** dataTransfer type for dragging a lead from its source list onto the board. */
 export const LEAD_DRAG_TYPE = 'application/x-kestrel-lead';
 
@@ -52,14 +52,11 @@ function canonicalAngles(count: number): number[] {
   if (count === 1) return [-Math.PI / 2]; // 12 o'clock
   if (count === 2) return [Math.PI, 0]; // 9 & 3 o'clock
   if (count === 3) {
-    // Balanced triangle starting at 12 o'clock
     return [-Math.PI / 2, -Math.PI / 2 + (2 * Math.PI) / 3, -Math.PI / 2 + (4 * Math.PI) / 3];
   }
   if (count === 4) {
-    // Four diagonal quadrants (clear of vertical/horizontal centerlines)
     return [(-3 * Math.PI) / 4, -Math.PI / 4, Math.PI / 4, (3 * Math.PI) / 4];
   }
-  // 5+: regular polygon starting at 12 o'clock
   return Array.from({ length: count }, (_, i) => -Math.PI / 2 + (i * 2 * Math.PI) / count);
 }
 
@@ -68,60 +65,16 @@ interface TierPodSpec {
   podSources: TierPodSource[];
   podQuietSources: TierPodQuietSource[];
   totalCount: number;
-  width: number;
-  height: number;
   angle: number;
+  dir: PodDirection;
+  collapsed: boolean;
 }
 
-function estimatePillWidth(s: TierPodSource): number {
-  const nameW = s.sourceName.length * 6.6;
-  const cntW = String(s.count).length * 6.5 + 14;
-  const pipW = s.placedCount > 0 ? 12 : 0;
-  return Math.ceil(22 + nameW + 6 + cntW + pipW);
-}
-
-function estimatePodWidth(
-  tier: SourceTier,
-  totalCount: number,
-  podSources: TierPodSource[],
-): number {
-  const longestPill = podSources.reduce((max, s) => Math.max(max, estimatePillWidth(s)), 0);
-  const label = TIER_META[tier].label;
-  const countText = `${totalCount} lead${totalCount === 1 ? '' : 's'}`;
-  const headerNeed = Math.ceil(label.length * 7.8 + countText.length * 6.5 + 72);
-  const floor = podSources.length >= 3 ? POD_W_MULTI_MIN : POD_W_MIN;
-  return Math.min(POD_W_MAX, Math.max(floor, longestPill + 28, headerNeed));
-}
-
-function estimatePodHeight(
-  podWidth: number,
-  podSources: TierPodSource[],
-  hasQuietFooter: boolean,
-): number {
-  const innerW = Math.max(120, podWidth - 26);
-  const gap = 6;
-  let rows = 1;
-  let lineW = 0;
-  for (const s of podSources) {
-    const pw = Math.min(innerW, estimatePillWidth(s));
-    if (lineW > 0 && lineW + gap + pw > innerW) {
-      rows += 1;
-      lineW = pw;
-    } else {
-      lineW = lineW > 0 ? lineW + gap + pw : pw;
-    }
-  }
-  const chrome = 22; // py-2.5 + border
-  const header = 32; // tier title row + bottom border + margin
-  const pillH = 26;
-  const pillsH = rows * pillH + Math.max(0, rows - 1) * gap;
-  const quietH = hasQuietFooter ? 32 : 0;
-  return chrome + header + pillsH + quietH + 4;
-}
+type Rect = { x: number; y: number; width: number; height: number };
 
 function estimateInquiryHeight(label: string, chips: WorthPullingChip[]): number {
   const queryLines = label.trim().length > 26 ? 2 : 1;
-  const baseH = queryLines === 2 ? 112 : 96;
+  const baseH = queryLines === 2 ? 114 : 98;
   if (chips.length === 0) return baseH;
 
   const innerW = INQ_W - 30;
@@ -137,7 +90,6 @@ function estimateInquiryHeight(label: string, chips: WorthPullingChip[]): number
       lineW = lineW > 0 ? lineW + gap + cw : cw;
     }
   }
-  // Hairline + padding (17) + micro-label (16) + chip rows
   return baseH + 34 + rows * 22 + Math.max(0, rows - 1) * gap;
 }
 
@@ -147,7 +99,22 @@ interface TierPodsResult {
   hittingSourceCount: number;
 }
 
-function tierPods(step: TrailStep, placedForStep: BoardPlacedLead[]): TierPodsResult {
+function getPodLaneDirection(cos: number, sin: number): PodDirection {
+  if (cos > 0.35) return 'right';
+  if (cos < -0.35) return 'left';
+  if (sin < -0.75) return 'top';
+  return 'bottom';
+}
+
+function directionFromAngle(angle: number): PodDirection {
+  return getPodLaneDirection(Math.cos(angle), Math.sin(angle));
+}
+
+function tierPods(
+  step: TrailStep,
+  placedForStep: BoardPlacedLead[],
+  collapsedTiers?: ReadonlySet<string>,
+): TierPodsResult {
   const placedCountBySource = new Map<SourceId, number>();
   if (placedForStep.length > 0) {
     const recordById = new Map(step.response.records.map((r) => [r.id, r]));
@@ -195,7 +162,7 @@ function tierPods(step: TrailStep, placedForStep: BoardPlacedLead[]): TierPodsRe
     quietByTier.set(s.tier, list);
   }
 
-  const hittingSpecs: Omit<TierPodSpec, 'angle'>[] = [];
+  const hittingSpecs: Omit<TierPodSpec, 'angle' | 'dir'>[] = [];
   const emptyTiers: SourceTier[] = [];
   for (const tier of CANONICAL_TIERS) {
     const tierMap = hitsByTier.get(tier);
@@ -210,23 +177,24 @@ function tierPods(step: TrailStep, placedForStep: BoardPlacedLead[]): TierPodsRe
     );
     const podQuietSources = quietByTier.get(tier) ?? [];
     const totalCount = podSources.reduce((sum, s) => sum + s.count, 0);
-    const width = estimatePodWidth(tier, totalCount, podSources);
-    const height = estimatePodHeight(width, podSources, podQuietSources.length > 0);
     hittingSpecs.push({
       tier,
       podSources,
       podQuietSources,
       totalCount,
-      width,
-      height,
+      collapsed: Boolean(collapsedTiers?.has(tierCollapseKey(step.id, tier))),
     });
   }
 
   const angles = canonicalAngles(hittingSpecs.length);
-  const pods: TierPodSpec[] = hittingSpecs.map((spec, idx) => ({
-    ...spec,
-    angle: angles[idx] ?? 0,
-  }));
+  const pods: TierPodSpec[] = hittingSpecs.map((spec, idx) => {
+    const angle = angles[idx] ?? 0;
+    return {
+      ...spec,
+      angle,
+      dir: getPodLaneDirection(Math.cos(angle), Math.sin(angle)),
+    };
+  });
 
   return {
     pods,
@@ -274,7 +242,6 @@ function worthPulling(step: TrailStep): WorthPullingChip[] {
       title: `${e.display}: on ${e.recordIds.length} leads from ${e.sources.size} sources`,
     }));
 
-  // Interleave so a shared identifier is not crowded out by three names.
   const out: WorthPullingChip[] = [];
   for (let i = 0; out.length < 3 && (i < entities.length || i < identifiers.length); i += 1) {
     if (entities[i]) out.push(entities[i]);
@@ -283,181 +250,32 @@ function worthPulling(step: TrailStep): WorthPullingChip[] {
   return out;
 }
 
-type Rect = { x: number; y: number; width: number; height: number };
+interface RelSourcePlacement {
+  src: TierPodSource;
+  angle: number;
+  rect: Rect;
+}
 
-function rectsClear(a: Rect, b: Rect, pad: number): boolean {
-  return (
-    a.x + a.width + pad <= b.x ||
-    b.x + b.width + pad <= a.x ||
-    a.y + a.height + pad <= b.y ||
-    b.y + b.height + pad <= a.y
-  );
+interface RelLeadPlacement {
+  rec: SearchRecord;
+  index: number;
+  angle: number;
+  rect: Rect;
+  fromSourceId?: SourceId;
 }
 
 /**
- * Finds the smallest orbital radius R >= MIN_ORBIT_R such that every Tier Pod
- * clears the centered Inquiry Hub by >= POD_CLEARANCE_PAD (32px) and every
- * pair of pods clears each other by >= POD_PAIR_PAD (28px).
- */
-function solveOrbitRadius(
-  hubWidth: number,
-  hubHeight: number,
-  pods: TierPodSpec[],
-): { r: number; relRects: Rect[] } {
-  if (pods.length === 0) {
-    return { r: Math.max(148, Math.round(Math.max(hubWidth, hubHeight) / 2 + 48)), relRects: [] };
-  }
-
-  const hubRect: Rect = {
-    x: -hubWidth / 2,
-    y: -hubHeight / 2,
-    width: hubWidth,
-    height: hubHeight,
-  };
-
-  for (let r = MIN_ORBIT_R; r <= MAX_ORBIT_R; r += ORBIT_R_STEP) {
-    const relRects: Rect[] = pods.map((pod) => ({
-      x: Math.round(r * Math.cos(pod.angle) - pod.width / 2),
-      y: Math.round(r * Math.sin(pod.angle) - pod.height / 2),
-      width: pod.width,
-      height: pod.height,
-    }));
-
-    const hubClear = relRects.every((pr) => rectsClear(hubRect, pr, POD_CLEARANCE_PAD));
-    if (!hubClear) continue;
-
-    let pairsClear = true;
-    for (let i = 0; i < relRects.length && pairsClear; i += 1) {
-      for (let j = i + 1; j < relRects.length; j += 1) {
-        if (!rectsClear(relRects[i], relRects[j], POD_PAIR_PAD)) {
-          pairsClear = false;
-          break;
-        }
-      }
-    }
-    if (pairsClear) {
-      return { r, relRects };
-    }
-  }
-
-  const fallbackR = MAX_ORBIT_R;
-  return {
-    r: fallbackR,
-    relRects: pods.map((pod) => ({
-      x: Math.round(fallbackR * Math.cos(pod.angle) - pod.width / 2),
-      y: Math.round(fallbackR * Math.sin(pod.angle) - pod.height / 2),
-      width: pod.width,
-      height: pod.height,
-    })),
-  };
-}
-
-const LEAD_LANE_PAD = 16;
-const LEAD_FLANK_OFFSET = 44;
-const LEAD_COL_GAP_X = 24;
-const LEAD_COL_GAP_Y = 18;
-const LEAD_COL_LIMIT = 4;
-const LEAD_TOP_OFFSET = 20;
-const LEAD_BOTTOM_OFFSET = 36;
-const LEAD_ROW_GAP_X = 18;
-const LEAD_ROW_GAP_Y = 18;
-const LEAD_ROW_LIMIT = 3;
-const LEAD_MAX_STEP_OUT = 28;
-
-type PodLaneDirection = 'right' | 'left' | 'top' | 'bottom';
-
-function getPodLaneDirection(cos: number, sin: number): PodLaneDirection {
-  if (cos > 0.35) return 'right';
-  if (cos < -0.35) return 'left';
-  if (sin < -0.75) return 'top';
-  return 'bottom';
-}
-
-function headerPillBlocker(zoneX: number, zoneY: number, ringAbsX: number, zoneWidth: number): Rect {
-  const pillW = Math.min(Math.round(zoneWidth * 0.92), 540);
-  return {
-    x: Math.round(ringAbsX - pillW / 2),
-    y: zoneY + 4,
-    width: pillW,
-    height: 36,
-  };
-}
-
-/**
- * Deterministic outward lane slot for lead `indexInPod` (0-based) within a pod
- * holding `totalInPod` placed leads, shifted `outwardSteps` further outward
- * along the pod's canonical lane direction to avoid collisions.
- */
-function laneSlotRect(
-  dir: PodLaneDirection,
-  pod: Rect,
-  zoneY: number,
-  ringAbsX: number,
-  indexInPod: number,
-  totalInPod: number,
-  outwardSteps = 0,
-): Rect {
-  if (dir === 'right' || dir === 'left') {
-    const laneIdx = Math.floor(indexInPod / LEAD_COL_LIMIT);
-    const posInLane = indexInPod % LEAD_COL_LIMIT;
-    const countInLane = Math.min(LEAD_COL_LIMIT, Math.max(1, totalInPod - laneIdx * LEAD_COL_LIMIT));
-    const colH = countInLane * LEAD_H + Math.max(0, countInLane - 1) * LEAD_COL_GAP_Y;
-    const startY = Math.round(pod.y + pod.height / 2 - colH / 2);
-    const step = (laneIdx + outwardSteps) * (LEAD_W + LEAD_COL_GAP_X);
-    const x =
-      dir === 'right'
-        ? Math.round(pod.x + pod.width + LEAD_FLANK_OFFSET + step)
-        : Math.round(pod.x - LEAD_W - LEAD_FLANK_OFFSET - step);
-    const y = Math.round(startY + posInLane * (LEAD_H + LEAD_COL_GAP_Y));
-    return { x, y, width: LEAD_W, height: LEAD_H };
-  }
-
-  const laneIdx = Math.floor(indexInPod / LEAD_ROW_LIMIT);
-  const posInLane = indexInPod % LEAD_ROW_LIMIT;
-  const countInLane = Math.min(LEAD_ROW_LIMIT, Math.max(1, totalInPod - laneIdx * LEAD_ROW_LIMIT));
-  const rowW = countInLane * LEAD_W + Math.max(0, countInLane - 1) * LEAD_ROW_GAP_X;
-  const centerX = dir === 'top' ? ringAbsX : pod.x + pod.width / 2;
-  const startX = Math.round(centerX - rowW / 2);
-  const stepY = (laneIdx + outwardSteps) * (LEAD_H + LEAD_ROW_GAP_Y);
-  const x = Math.round(startX + posInLane * (LEAD_W + LEAD_ROW_GAP_X));
-  const y =
-    dir === 'top'
-      ? Math.round(zoneY - LEAD_H - LEAD_TOP_OFFSET - stepY)
-      : Math.round(pod.y + pod.height + LEAD_BOTTOM_OFFSET + stepY);
-  return { x, y, width: LEAD_W, height: LEAD_H };
-}
-
-function slotClearOfBlockers(candidate: Rect, blockers: readonly Rect[], pad = LEAD_LANE_PAD): boolean {
-  return blockers.every((b) => rectsClear(candidate, b, pad));
-}
-
-function solvePodLaneSlot(
-  dir: PodLaneDirection,
-  pod: Rect,
-  zoneY: number,
-  ringAbsX: number,
-  indexInPod: number,
-  totalInPod: number,
-  blockers: readonly Rect[],
-): Rect {
-  for (let outwardSteps = 0; outwardSteps <= LEAD_MAX_STEP_OUT; outwardSteps += 1) {
-    const candidate = laneSlotRect(dir, pod, zoneY, ringAbsX, indexInPod, totalInPod, outwardSteps);
-    if (slotClearOfBlockers(candidate, blockers)) {
-      return candidate;
-    }
-  }
-  return laneSlotRect(dir, pod, zoneY, ringAbsX, indexInPod, totalInPod, LEAD_MAX_STEP_OUT + 1);
-}
-
-/**
- * Orbit: each hop is a single adaptive ring with a Unified Inquiry Hub at the
- * center and 1–5 sculpted Tier Pods orbiting it without overlap. Placed leads
- * seat deterministically into outward lanes beside their owning Tier Pod;
- * follow-up hops grow outward along the ray from the card they were pulled from.
+ * Pure 3-Ring Radial Wedge Constellation layout:
+ * - Ring 0: Sculpted Obsidian Inquiry Core at (0, 0)
+ * - Ring 1: 46x46 Circular Tier Icon Medallions at R1
+ * - Ring 2: 36x36 Circular Source Icon Nodes at R2 strictly inside each tier's angular wedge
+ * - Ring 3+: 32x32 Circular Lead Star Nodes on concentric outer arcs strictly inside each tier's wedge
  */
 export function buildOrbitLayout(
   trail: TrailStep[],
   placed: Record<string, BoardPlacedLead> = {},
+  collapsedTiers?: ReadonlySet<string>,
+  depth: ConstellationDepth = 'stars',
 ): {
   nodes: BoardNode[];
   edges: BoardEdge[];
@@ -479,80 +297,246 @@ export function buildOrbitLayout(
   const zoneByStepId = new Map<string, BoardZone>();
   const childCount = new Map<string, number>();
 
-  const overlaps = (x: number, y: number, w: number, h: number) =>
-    [...zones, ...nodes.filter((n) => n.type === 'record')].some(
+  const overlapsZone = (x: number, y: number, w: number, h: number) =>
+    zones.some(
       (z) => z.x < x + w + 24 && z.x + z.width > x - 24 && z.y < y + h + 24 && z.y + z.height > y - 24,
     );
 
   trail.forEach((step, clusterIndex) => {
     const placedForStep = placedByStep.get(step.id) ?? [];
-    const { pods, emptyTiers, hittingSourceCount } = tierPods(step, placedForStep);
+    const { pods, emptyTiers, hittingSourceCount } = tierPods(step, placedForStep, collapsedTiers);
     const chips = worthPulling(step);
     const inqLabel = step.response.queryPlan.coreQuery || step.label;
     const inqH = estimateInquiryHeight(inqLabel, chips);
 
-    const { r, relRects } = solveOrbitRadius(INQ_W, inqH, pods);
+    const k = pods.length;
+    const sectorSpan = k <= 1 ? Math.PI : (Math.PI * 2) / k;
+    const usableWedge =
+      k <= 1
+        ? Math.PI * 0.62
+        : k === 2
+          ? Math.PI * 0.65
+          : k === 3
+            ? sectorSpan * 0.72
+            : k === 4
+              ? sectorSpan * 0.78
+              : sectorSpan * 0.80;
+    const leadWedge = Math.min(Math.PI * 0.75, sectorSpan * 0.84);
 
-    let minRelX = Math.min(-r, -INQ_W / 2);
-    let maxRelX = Math.max(r, INQ_W / 2);
-    let minRelY = Math.min(-r, -inqH / 2);
-    let maxRelY = Math.max(r, inqH / 2);
-    for (const pr of relRects) {
-      minRelX = Math.min(minRelX, pr.x);
-      maxRelX = Math.max(maxRelX, pr.x + pr.width);
-      minRelY = Math.min(minRelY, pr.y);
-      maxRelY = Math.max(maxRelY, pr.y + pr.height);
+    const R1 = Math.max(194, Math.ceil(Math.hypot(INQ_W / 2, inqH / 2) + MED_SIZE / 2 + 44));
+    const maxSources = Math.max(1, ...pods.map((p) => p.podSources.length));
+    const R2 = Math.max(
+      R1 + 140,
+      Math.ceil((Math.max(1, maxSources - 1) * 98) / Math.max(0.5, usableWedge)),
+    );
+
+    const recordIndexById = new Map<string, number>();
+    step.response.records.forEach((rec, idx) => recordIndexById.set(rec.id, idx));
+
+    const leadsByTier = new Map<SourceTier, { rec: SearchRecord; index: number }[]>();
+    const orphanLeads: { rec: SearchRecord; index: number }[] = [];
+    const podTierSet = new Set(pods.map((p) => p.tier));
+
+    for (const lead of placedForStep) {
+      const index = recordIndexById.get(lead.recordId);
+      if (index === undefined) continue;
+      const rec = step.response.records[index];
+      if (podTierSet.has(rec.tier)) {
+        const arr = leadsByTier.get(rec.tier);
+        if (arr) arr.push({ rec, index });
+        else leadsByTier.set(rec.tier, [{ rec, index }]);
+      } else {
+        orphanLeads.push({ rec, index });
+      }
     }
 
-    // Keep ring center horizontally centered in the zone so the hop header pill stays balanced.
+    // Precompute all relative node positions centered at (0, 0)
+    const relClusters: Array<{
+      pod: TierPodSpec;
+      effectiveCollapsed: boolean;
+      medRect: Rect;
+      sources: RelSourcePlacement[];
+      leads: RelLeadPlacement[];
+    }> = [];
+
+    let hasAnyVisibleSources = false;
+    let hasAnyVisibleLeads = false;
+
+    for (const pod of pods) {
+      const mx = Math.round(R1 * Math.cos(pod.angle));
+      const my = Math.round(R1 * Math.sin(pod.angle));
+      const medRect: Rect = {
+        x: Math.round(mx - MED_SIZE / 2),
+        y: Math.round(my - MED_SIZE / 2),
+        width: MED_SIZE,
+        height: MED_SIZE,
+      };
+
+      const effectiveCollapsed = depth === 'icons' || pod.collapsed;
+      const relSources: RelSourcePlacement[] = [];
+      const relLeads: RelLeadPlacement[] = [];
+
+      if (!effectiveCollapsed) {
+        hasAnyVisibleSources = true;
+        const nSrc = pod.podSources.length;
+        const srcSpan = nSrc > 1 ? Math.min(usableWedge, (nSrc - 1) * (104 / R2)) : 0;
+        const angleBySourceId = new Map<SourceId, number>();
+
+        pod.podSources.forEach((src, si) => {
+          const frac = nSrc > 1 ? si / (nSrc - 1) - 0.5 : 0;
+          const a = pod.angle + frac * srcSpan;
+          const sx = Math.round(R2 * Math.cos(a));
+          const sy = Math.round(R2 * Math.sin(a));
+          angleBySourceId.set(src.sourceId, a);
+          relSources.push({
+            src,
+            angle: a,
+            rect: {
+              x: Math.round(sx - SRC_SIZE / 2),
+              y: Math.round(sy - SRC_SIZE / 2),
+              width: SRC_SIZE,
+              height: SRC_SIZE,
+            },
+          });
+        });
+
+        if (depth === 'stars') {
+          const tierLeads = (leadsByTier.get(pod.tier) ?? []).slice().sort((a, b) => {
+            const sa = angleBySourceId.get(a.rec.sourceId) ?? pod.angle;
+            const sb = angleBySourceId.get(b.rec.sourceId) ?? pod.angle;
+            return sa - sb || a.index - b.index;
+          });
+
+          if (tierLeads.length > 0) {
+            hasAnyVisibleLeads = true;
+            let cursor = 0;
+            let ringIdx = 0;
+
+            while (cursor < tierLeads.length) {
+              const arcR = R2 + 132 + ringIdx * 116;
+              const cap = Math.max(2, Math.floor((arcR * leadWedge) / MIN_STAR_CHORD) + 1);
+              const remaining = tierLeads.length - cursor;
+              const take =
+                remaining <= cap
+                  ? remaining
+                  : Math.min(cap, Math.ceil(remaining / Math.ceil(remaining / cap)));
+              const batch = tierLeads.slice(cursor, cursor + take);
+              cursor += take;
+              ringIdx += 1;
+
+              const batchSpan =
+                take > 1 ? Math.min(leadWedge, (take - 1) * (MIN_STAR_CHORD / arcR)) : 0;
+
+              batch.forEach(({ rec, index }, bi) => {
+                const parentAngle = angleBySourceId.get(rec.sourceId);
+                let a: number;
+                if (take === 1 && parentAngle !== undefined) {
+                  a = parentAngle;
+                } else {
+                  const frac = take > 1 ? bi / (take - 1) - 0.5 : 0;
+                  a = pod.angle + frac * batchSpan;
+                }
+                const lx = Math.round(arcR * Math.cos(a));
+                const ly = Math.round(arcR * Math.sin(a));
+                relLeads.push({
+                  rec,
+                  index,
+                  angle: a,
+                  fromSourceId: rec.sourceId,
+                  rect: {
+                    x: Math.round(lx - STAR_SIZE / 2),
+                    y: Math.round(ly - STAR_SIZE / 2),
+                    width: STAR_SIZE,
+                    height: STAR_SIZE,
+                  },
+                });
+              });
+            }
+          }
+        }
+      }
+
+      relClusters.push({
+        pod,
+        effectiveCollapsed,
+        medRect,
+        sources: relSources,
+        leads: relLeads,
+      });
+    }
+
+    // Place orphan leads on a clean right-hand outer arc if depth === 'stars'
+    const relOrphans: RelLeadPlacement[] = [];
+    if (depth === 'stars' && orphanLeads.length > 0) {
+      hasAnyVisibleLeads = true;
+      const arcR = R2 + 132;
+      const span = Math.min(Math.PI * 0.5, (orphanLeads.length - 1) * (MIN_STAR_CHORD / arcR));
+      orphanLeads.forEach(({ rec, index }, i) => {
+        const frac = orphanLeads.length > 1 ? i / (orphanLeads.length - 1) - 0.5 : 0;
+        const a = frac * span;
+        const lx = Math.round(arcR * Math.cos(a));
+        const ly = Math.round(arcR * Math.sin(a));
+        relOrphans.push({
+          rec,
+          index,
+          angle: a,
+          rect: {
+            x: Math.round(lx - STAR_SIZE / 2),
+            y: Math.round(ly - STAR_SIZE / 2),
+            width: STAR_SIZE,
+            height: STAR_SIZE,
+          },
+        });
+      });
+    }
+
+    // Compute exact composite bounding box across Core, Ring 1, Ring 2, and Ring 3+
+    let minRelX = Math.min(-R1, -INQ_W / 2);
+    let maxRelX = Math.max(R1, INQ_W / 2);
+    let minRelY = Math.min(-R1, -inqH / 2);
+    let maxRelY = Math.max(R1, inqH / 2);
+
+    for (const c of relClusters) {
+      minRelX = Math.min(minRelX, c.medRect.x - 24);
+      maxRelX = Math.max(maxRelX, c.medRect.x + c.medRect.width + 24);
+      minRelY = Math.min(minRelY, c.medRect.y - 8);
+      maxRelY = Math.max(maxRelY, c.medRect.y + c.medRect.height + 36);
+
+      for (const s of c.sources) {
+        minRelX = Math.min(minRelX, s.rect.x - 42);
+        maxRelX = Math.max(maxRelX, s.rect.x + s.rect.width + 42);
+        minRelY = Math.min(minRelY, s.rect.y - 8);
+        maxRelY = Math.max(maxRelY, s.rect.y + s.rect.height + 32);
+      }
+
+      for (const l of c.leads) {
+        minRelX = Math.min(minRelX, l.rect.x - 40);
+        maxRelX = Math.max(maxRelX, l.rect.x + l.rect.width + 40);
+        minRelY = Math.min(minRelY, l.rect.y - 8);
+        maxRelY = Math.max(maxRelY, l.rect.y + l.rect.height + 36);
+      }
+    }
+
+    for (const l of relOrphans) {
+      minRelX = Math.min(minRelX, l.rect.x - 40);
+      maxRelX = Math.max(maxRelX, l.rect.x + l.rect.width + 40);
+      minRelY = Math.min(minRelY, l.rect.y - 8);
+      maxRelY = Math.max(maxRelY, l.rect.y + l.rect.height + 36);
+    }
+
     const halfSpanX = Math.max(-minRelX, maxRelX);
     const cx = Math.round(halfSpanX + ZONE_PAD);
     const cy = Math.round(HEADER_H - minRelY);
     const width = Math.round(halfSpanX * 2 + ZONE_PAD * 2);
     const height = Math.round(HEADER_H + (maxRelY - minRelY) + ZONE_PAD);
 
-    const recordIndexById = new Map<string, number>();
-    step.response.records.forEach((rec, idx) => recordIndexById.set(rec.id, idx));
-
-    // Estimate outward lane footprint for this hop's placed leads so branched
-    // hops leave enough room for their own lead lanes without crossing parent hops.
-    const leadCountByTier = new Map<SourceTier, number>();
-    for (const lead of placedForStep) {
-      const idx = recordIndexById.get(lead.recordId);
-      if (idx === undefined) continue;
-      const tier = step.response.records[idx].tier;
-      leadCountByTier.set(tier, (leadCountByTier.get(tier) ?? 0) + 1);
-    }
-    let extraLeft = 0;
-    let extraRight = 0;
-    let extraTop = 0;
-    let extraBottom = 0;
-    for (const pod of pods) {
-      const m = leadCountByTier.get(pod.tier) ?? 0;
-      if (m === 0) continue;
-      const dir = getPodLaneDirection(Math.cos(pod.angle), Math.sin(pod.angle));
-      if (dir === 'right') {
-        const cols = Math.ceil(m / LEAD_COL_LIMIT);
-        extraRight = Math.max(extraRight, LEAD_FLANK_OFFSET + cols * LEAD_W + (cols - 1) * LEAD_COL_GAP_X + LEAD_LANE_PAD);
-      } else if (dir === 'left') {
-        const cols = Math.ceil(m / LEAD_COL_LIMIT);
-        extraLeft = Math.max(extraLeft, LEAD_FLANK_OFFSET + cols * LEAD_W + (cols - 1) * LEAD_COL_GAP_X + LEAD_LANE_PAD);
-      } else if (dir === 'top') {
-        const rows = Math.ceil(m / LEAD_ROW_LIMIT);
-        extraTop = Math.max(extraTop, LEAD_TOP_OFFSET + rows * LEAD_H + (rows - 1) * LEAD_ROW_GAP_Y + LEAD_LANE_PAD);
-      } else {
-        const rows = Math.ceil(m / LEAD_ROW_LIMIT);
-        extraBottom = Math.max(extraBottom, LEAD_BOTTOM_OFFSET + rows * LEAD_H + (rows - 1) * LEAD_ROW_GAP_Y + LEAD_LANE_PAD);
-      }
-    }
-
     let ox = 0;
     let oy = 0;
     const parentZone = step.parentStepId ? zoneByStepId.get(step.parentStepId) : undefined;
     if (!parentZone) {
       const roots = zones.filter((z) => z.y === 0);
-      ox = roots.length > 0 ? Math.max(...roots.map((z) => z.x + z.width)) + HOP_GAP + extraLeft : 0;
-      for (let i = 0; i < 60 && overlaps(ox - extraLeft, oy - extraTop, width + extraLeft + extraRight, height + extraTop + extraBottom); i += 1) {
+      ox = roots.length > 0 ? Math.max(...roots.map((z) => z.x + z.width)) + HOP_GAP : 0;
+      for (let i = 0; i < 60 && overlapsZone(ox, oy, width, height); i += 1) {
         ox += HOP_GAP;
       }
     } else {
@@ -567,7 +551,6 @@ export function buildOrbitLayout(
       let dx = spawn ? spawn.x + spawn.width / 2 - pcx : 0;
       let dy = spawn ? spawn.y + spawn.height / 2 - pcy : 0;
       if (Math.hypot(dx, dy) < 1) {
-        // Pulled from the inquiry itself: fan siblings around the lower half.
         const sib = childCount.get(parentZone.id) ?? 0;
         const angle = Math.PI / 4 + sib * (Math.PI / 4);
         dx = Math.cos(angle);
@@ -584,7 +567,7 @@ export function buildOrbitLayout(
       for (let i = 0; i < 60; i += 1) {
         ox = pcx + ux * dist - cx;
         oy = pcy + uy * dist - cy;
-        if (!overlaps(ox - extraLeft, oy - extraTop, width + extraLeft + extraRight, height + extraTop + extraBottom)) break;
+        if (!overlapsZone(ox, oy, width, height)) break;
         dist += HOP_GAP;
       }
     }
@@ -620,14 +603,16 @@ export function buildOrbitLayout(
       ring: {
         cx,
         cy,
-        r,
+        r: R1,
+        r2: hasAnyVisibleSources ? R2 : undefined,
+        r3: hasAnyVisibleLeads ? R2 + 132 : undefined,
         emptyTiersSummary,
       },
     };
-    const otherZones: Rect[] = zones.map((z) => z);
     zones.push(zone);
     zoneByStepId.set(step.id, zone);
 
+    // Ring 0: Inquiry Core
     const inqId = `inq:${step.id}`;
     const inqNode: BoardNode = {
       id: inqId,
@@ -639,7 +624,7 @@ export function buildOrbitLayout(
       y: Math.round(oy + cy - inqH / 2),
       width: INQ_W,
       height: inqH,
-      color: SIGNAL,
+      color: SIGNAL_DARK,
       count: recordCount,
       clusterIndex,
       worthPulling: chips.length > 0 ? chips : undefined,
@@ -647,137 +632,148 @@ export function buildOrbitLayout(
     nodes.push(inqNode);
     nodeById.set(inqId, inqNode);
 
-    const podById = new Map<string, { spec: TierPodSpec; node: BoardNode }>();
-    pods.forEach((pod, idx) => {
-      const pr = relRects[idx];
+    // Emit Ring 1 (Tier Medallions), Ring 2 (Circular Source Orbs), and Ring 3+ (Circular Lead Stars)
+    for (const c of relClusters) {
+      const { pod, effectiveCollapsed, medRect, sources, leads } = c;
       const podId = tierPodNodeId(step.id, pod.tier);
+      const tierColor = TIER_DARK[pod.tier];
+
       const podNode: BoardNode = {
         id: podId,
         stepId: step.id,
         type: 'source',
         label: TIER_META[pod.tier].label,
         sublabel: `${pod.totalCount} lead${pod.totalCount === 1 ? '' : 's'} · ${pod.podSources.length} source${pod.podSources.length === 1 ? '' : 's'}`,
-        x: Math.round(ox + cx + pr.x),
-        y: Math.round(oy + cy + pr.y),
-        width: pod.width,
-        height: pod.height,
-        color: TIER[pod.tier],
+        x: Math.round(ox + cx + medRect.x),
+        y: Math.round(oy + cy + medRect.y),
+        width: medRect.width,
+        height: medRect.height,
+        color: tierColor,
         tier: pod.tier,
         count: pod.totalCount,
         clusterIndex,
         podSources: pod.podSources,
         podQuietSources: pod.podQuietSources.length > 0 ? pod.podQuietSources : undefined,
+        podDirection: pod.dir,
+        podCollapsed: effectiveCollapsed,
       };
       nodes.push(podNode);
       nodeById.set(podId, podNode);
-      podById.set(podId, { spec: pod, node: podNode });
+
       edges.push({
         id: `e:${inqId}->${podId}`,
         fromId: inqId,
         toId: podId,
         kind: 'inquiry_source',
-        color: TIER[pod.tier],
+        color: tierColor,
         stepId: step.id,
         structural: true,
       });
-    });
 
-    // Group placed leads by owning Tier Pod, preserving Object.keys(placed) order.
-    const leadsByPodId = new Map<string, { rec: SearchRecord; index: number }[]>();
-    const orphanLeads: { rec: SearchRecord; index: number }[] = [];
-    for (const lead of placedForStep) {
-      const index = recordIndexById.get(lead.recordId);
-      if (index === undefined) continue;
-      const rec = step.response.records[index];
-      const podId = tierPodNodeId(step.id, rec.tier);
-      if (podById.has(podId)) {
-        const arr = leadsByPodId.get(podId);
-        if (arr) arr.push({ rec, index });
-        else leadsByPodId.set(podId, [{ rec, index }]);
-      } else {
-        orphanLeads.push({ rec, index });
+      const leafIdBySource = new Map<SourceId, string>();
+      for (const s of sources) {
+        const leafId = sourceLeafNodeId(step.id, pod.tier, s.src.sourceId);
+        const leafNode: BoardNode = {
+          id: leafId,
+          stepId: step.id,
+          type: 'source_leaf',
+          label: s.src.sourceName,
+          sublabel: `${s.src.count} lead${s.src.count === 1 ? '' : 's'}`,
+          x: Math.round(ox + cx + s.rect.x),
+          y: Math.round(oy + cy + s.rect.y),
+          width: s.rect.width,
+          height: s.rect.height,
+          color: tierColor,
+          tier: pod.tier,
+          sourceId: s.src.sourceId,
+          count: s.src.count,
+          placedCount: s.src.placedCount,
+          parentPodId: podId,
+          podDirection: directionFromAngle(s.angle),
+          clusterIndex,
+        };
+        nodes.push(leafNode);
+        nodeById.set(leafId, leafNode);
+        leafIdBySource.set(s.src.sourceId, leafId);
+
+        edges.push({
+          id: `e:${podId}->${leafId}`,
+          fromId: podId,
+          toId: leafId,
+          kind: 'tier_source',
+          color: tierColor,
+          stepId: step.id,
+          structural: true,
+        });
+      }
+
+      for (const l of leads) {
+        const id = leadNodeId(step.id, l.rec.id);
+        const fromId = (l.fromSourceId && leafIdBySource.get(l.fromSourceId)) ?? podId;
+        const leadNode: BoardNode = {
+          id,
+          stepId: step.id,
+          type: 'record',
+          label: truncateText(l.rec.title, 46),
+          sublabel: l.rec.sourceName,
+          x: Math.round(ox + cx + l.rect.x),
+          y: Math.round(oy + cy + l.rect.y),
+          width: l.rect.width,
+          height: l.rect.height,
+          color: TIER_DARK[l.rec.tier],
+          tier: l.rec.tier,
+          sourceId: l.rec.sourceId,
+          podDirection: directionFromAngle(l.angle),
+          record: l.rec,
+          recordIndex: l.index + 1,
+          clusterIndex,
+        };
+        nodes.push(leadNode);
+        nodeById.set(id, leadNode);
+        edges.push({
+          id: `e:${fromId}->${id}`,
+          fromId,
+          toId: id,
+          kind: 'source_record',
+          color: TIER_DARK[l.rec.tier],
+          stepId: step.id,
+          structural: true,
+        });
       }
     }
 
-    const ringAbsX = ox + cx;
-    const hopBlockers: Rect[] = [...otherZones, ...nodes];
-    if (zone.title) {
-      hopBlockers.push(headerPillBlocker(ox, oy, ringAbsX, width));
-    }
-
-    const pushSeatedLead = (rec: SearchRecord, index: number, slot: Rect, fromId: string) => {
-      const id = leadNodeId(step.id, rec.id);
-      const node: BoardNode = {
+    for (const l of relOrphans) {
+      const id = leadNodeId(step.id, l.rec.id);
+      const leadNode: BoardNode = {
         id,
         stepId: step.id,
         type: 'record',
-        label: truncateText(rec.title, 46),
-        sublabel: rec.sourceName,
-        x: slot.x,
-        y: slot.y,
-        width: LEAD_W,
-        height: LEAD_H,
-        color: TIER[rec.tier],
-        tier: rec.tier,
-        sourceId: rec.sourceId,
-        record: rec,
-        recordIndex: index + 1,
+        label: truncateText(l.rec.title, 46),
+        sublabel: l.rec.sourceName,
+        x: Math.round(ox + cx + l.rect.x),
+        y: Math.round(oy + cy + l.rect.y),
+        width: l.rect.width,
+        height: l.rect.height,
+        color: TIER_DARK[l.rec.tier],
+        tier: l.rec.tier,
+        sourceId: l.rec.sourceId,
+        podDirection: directionFromAngle(l.angle),
+        record: l.rec,
+        recordIndex: l.index + 1,
         clusterIndex,
       };
-      nodes.push(node);
-      nodeById.set(id, node);
-      hopBlockers.push(node);
+      nodes.push(leadNode);
+      nodeById.set(id, leadNode);
       edges.push({
-        id: `e:${fromId}->${id}`,
-        fromId,
+        id: `e:${inqId}->${id}`,
+        fromId: inqId,
         toId: id,
         kind: 'source_record',
-        color: TIER[rec.tier],
+        color: TIER_DARK[l.rec.tier],
         stepId: step.id,
         structural: true,
       });
-    };
-
-    for (const pod of pods) {
-      const podId = tierPodNodeId(step.id, pod.tier);
-      const group = leadsByPodId.get(podId);
-      if (!group || group.length === 0) continue;
-      const podEntry = podById.get(podId);
-      if (!podEntry) continue;
-      const dir = getPodLaneDirection(Math.cos(pod.angle), Math.sin(pod.angle));
-      const totalInPod = group.length;
-      group.forEach(({ rec, index }, indexInPod) => {
-        const slot = solvePodLaneSlot(
-          dir,
-          podEntry.node,
-          oy,
-          ringAbsX,
-          indexInPod,
-          totalInPod,
-          hopBlockers,
-        );
-        pushSeatedLead(rec, index, slot, podId);
-      });
     }
-
-    orphanLeads.forEach(({ rec, index }, i) => {
-      const baseX = inqNode.x + inqNode.width + LEAD_FLANK_OFFSET;
-      const baseY = inqNode.y + i * (LEAD_H + LEAD_COL_GAP_Y);
-      let slot: Rect = { x: baseX, y: baseY, width: LEAD_W, height: LEAD_H };
-      for (let stepOut = 0; stepOut <= LEAD_MAX_STEP_OUT; stepOut += 1) {
-        const candidate: Rect = {
-          x: baseX + stepOut * (LEAD_W + LEAD_COL_GAP_X),
-          y: baseY,
-          width: LEAD_W,
-          height: LEAD_H,
-        };
-        if (slotClearOfBlockers(candidate, hopBlockers)) {
-          slot = candidate;
-          break;
-        }
-      }
-      pushSeatedLead(rec, index, slot, inqId);
-    });
 
     if (step.parentStepId) {
       const fromId = resolveSpawnNodeId(step.spawnedFromNodeId, step.parentStepId, nodeById);
@@ -787,7 +783,7 @@ export function buildOrbitLayout(
           fromId,
           toId: inqId,
           kind: 'trail',
-          color: SIGNAL,
+          color: SIGNAL_DARK,
           stepId: step.id,
           label: step.spawnedFromLabel,
         });
@@ -799,9 +795,8 @@ export function buildOrbitLayout(
 }
 
 /**
- * Where the next placed lead for a Tier Pod goes: the next deterministic
- * outward lane slot for that pod, clearing all hop zones, pods, inquiry hubs,
- * the hop header pill, and already-seated leads.
+ * Returns a clean radial coordinate for newly placed leads (used for persistence
+ * records; actual spatial coordinates are solved deterministically by `buildOrbitLayout`).
  */
 export function defaultLeadPosition(
   layout: BoardLayoutData,
@@ -809,53 +804,30 @@ export function defaultLeadPosition(
   sourceId: SourceId,
   tier?: SourceTier,
 ): { x: number; y: number } {
-  const otherZones = layout.zones.filter((z) => z.stepId !== stepId);
-  const blockers: Rect[] = [...otherZones, ...layout.nodes];
-
   const zone = layout.zones.find((z) => z.stepId === stepId && z.ring);
+  const leaf = layout.nodes.find(
+    (n) => n.stepId === stepId && n.type === 'source_leaf' && n.sourceId === sourceId,
+  );
   const pod =
-    layout.nodes.find(
-      (n) =>
-        n.stepId === stepId &&
-        n.type === 'source' &&
-        (n.podSources?.some((s) => s.sourceId === sourceId) || n.sourceId === sourceId),
-    ) ??
+    leaf ??
     (tier ? layout.nodes.find((n) => n.id === tierPodNodeId(stepId, tier)) : undefined);
 
   if (!zone?.ring || !pod) {
     const inq = layout.nodes.find((n) => n.id === `inq:${stepId}`);
-    const x = (inq?.x ?? 0) + (inq?.width ?? 0) + LEAD_FLANK_OFFSET;
-    const y0 = inq?.y ?? 0;
-    for (let i = 0; i <= LEAD_MAX_STEP_OUT; i += 1) {
-      const candidate: Rect = { x, y: y0 + i * (LEAD_H + LEAD_COL_GAP_Y), width: LEAD_W, height: LEAD_H };
-      if (slotClearOfBlockers(candidate, blockers)) return { x: candidate.x, y: candidate.y };
-    }
-    return { x: Math.round(x), y: Math.round(y0) };
+    return {
+      x: Math.round((inq?.x ?? 0) + (inq?.width ?? 0) + 120),
+      y: Math.round(inq?.y ?? 0),
+    };
   }
 
-  const ringAbsX = zone.x + zone.ring.cx;
-  const ringAbsY = zone.y + zone.ring.cy;
-  if (zone.title) {
-    blockers.push(headerPillBlocker(zone.x, zone.y, ringAbsX, zone.width));
-  }
-
-  const podMidX = pod.x + pod.width / 2;
-  const podMidY = pod.y + pod.height / 2;
-  const dist = Math.hypot(podMidX - ringAbsX, podMidY - ringAbsY) || 1;
-  const cos = (podMidX - ringAbsX) / dist;
-  const sin = (podMidY - ringAbsY) / dist;
-  const dir = getPodLaneDirection(cos, sin);
-
-  const existingPodLeads = layout.nodes.filter(
-    (n) =>
-      n.stepId === stepId &&
-      n.type === 'record' &&
-      ((pod.tier && n.tier === pod.tier) ||
-        (n.sourceId && pod.podSources?.some((s) => s.sourceId === n.sourceId))),
-  );
-  const indexInPod = existingPodLeads.length;
-  const totalInPod = indexInPod + 1;
-
-  const slot = solvePodLaneSlot(dir, pod, zone.y, ringAbsX, indexInPod, totalInPod, blockers);
-  return { x: slot.x, y: slot.y };
+  const rcx = zone.x + zone.ring.cx;
+  const rcy = zone.y + zone.ring.cy;
+  const pcx = pod.x + pod.width / 2;
+  const pcy = pod.y + pod.height / 2;
+  const angle = Math.atan2(pcy - rcy, pcx - rcx);
+  const arcR = (zone.ring.r2 ?? zone.ring.r + 140) + 132;
+  return {
+    x: Math.round(rcx + arcR * Math.cos(angle) - STAR_SIZE / 2),
+    y: Math.round(rcy + arcR * Math.sin(angle) - STAR_SIZE / 2),
+  };
 }

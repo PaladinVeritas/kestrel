@@ -1,24 +1,18 @@
 import {
   BoardLayoutData,
-  BoardLayoutMode,
-  BoardLeadScope,
   BoardNode,
   BoardPlacedLead,
   BoardZone,
+  ConstellationDepth,
   TrailStep,
 } from '@/types/search';
-import { type StepView } from './mergeHops';
-import { buildMatrixLayout } from './matrixLayout';
-import { buildOrbitLayout, leadNodeId } from './orbitLayout';
-import { buildTimelineLayout } from './timelineLayout';
+import { buildOrbitLayout } from './orbitLayout';
 
 interface BoardLayoutOptions {
-  scope?: BoardLeadScope;
   placedLeads?: Record<string, BoardPlacedLead>;
+  collapsedTiers?: ReadonlySet<string>;
+  depth?: ConstellationDepth;
 }
-
-/** Matrix and Timeline in "top" scope: enough to compare, few enough to render. */
-export const TOP_LEADS_PER_HOP = 30;
 
 function computeBounds(
   nodes: BoardNode[],
@@ -48,10 +42,9 @@ function computeBounds(
   return { minX, minY, maxX, maxY };
 }
 
-/** `'flow'` is the stored id of the Orbit view (it replaced Threads). */
+/** Orbit is the sole primary spatial layout for the Kestrel whiteboard. */
 export function buildBoardLayout(
   trail: TrailStep[],
-  mode: BoardLayoutMode = 'flow',
   options?: BoardLayoutOptions,
 ): BoardLayoutData {
   if (trail.length === 0) {
@@ -64,31 +57,6 @@ export function buildBoardLayout(
   }
 
   const placedLeads = options?.placedLeads ?? {};
-  if (mode === 'flow') {
-    const built = buildOrbitLayout(trail, placedLeads);
-    return { ...built, bounds: computeBounds(built.nodes, built.zones) };
-  }
-
-  const scope: BoardLeadScope = options?.scope ?? 'placed';
-  const views: StepView[] = trail.map((step, clusterIndex) => {
-    const records = step.response.records;
-    const visible =
-      scope === 'placed'
-        ? records.filter((r) => placedLeads[leadNodeId(step.id, r.id)])
-        : records.slice(0, TOP_LEADS_PER_HOP);
-    return {
-      step,
-      clusterIndex,
-      records,
-      visible,
-      hiddenRecordCount: records.length - visible.length,
-    };
-  });
-
-  const built = (mode === 'matrix' ? buildMatrixLayout : buildTimelineLayout)(
-    trail,
-    views,
-    scope,
-  );
+  const built = buildOrbitLayout(trail, placedLeads, options?.collapsedTiers, options?.depth);
   return { ...built, bounds: computeBounds(built.nodes, built.zones) };
 }

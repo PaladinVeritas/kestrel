@@ -20,11 +20,14 @@ const TIER_DESC: Record<(typeof TIER_ORDER)[number], string> = {
 
 const SHORTCUTS: Array<[string, string]> = [
   ['Focus search', '/'],
-  ['Toggle Dossier & Brief', 'B / I'],
-  ['Spotlight board cards', 'F'],
+  ['File Organizer', 'O'],
+  ['Chronology Timeline', 'T'],
+  ['AI Brief & Digest', 'B'],
+  ['Deep Vaults', 'V'],
+  ['Spotlight Orbit cards', 'F'],
   ['Fit entire board', 'R'],
   ['Fly hops', '← / →'],
-  ['Collapse rails / panels', 'Esc'],
+  ['Hide sheet / panels', 'Esc'],
 ];
 
 export function RailDisplayPanel({
@@ -32,9 +35,9 @@ export function RailDisplayPanel({
 }: RailDisplayPanelProps) {
   return (
     <div className="space-y-3">
-      {/* Card positions (layout mode itself lives in the dock's View menu) */}
+      {/* Card positions */}
       <div
-        title="Undo manual dragging. Change the layout from View in the bottom dock."
+        title="Reset placed leads and Orbit layout positions."
         className="flex items-center justify-between gap-2"
       >
         <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-400">

@@ -174,7 +174,7 @@ const SPECIAL_LATIN_MAP: Record<string, string> = {
 };
 
 /**
- * Folds Unicode diacritics (e.g. Bačić -> Bacic) and non-decomposing Latin characters
+ * Folds Unicode diacritics (e.g. Kovačić -> Kovacic) and non-decomposing Latin characters
  * so international names match both native spelling and ASCII web indices.
  */
 export function foldDiacritics(input: string): string {
@@ -213,7 +213,7 @@ const GENERIC_ALIAS_PREFIXES = new Set([
 
 /**
  * Extracts a likely real-world display name from titles shaped like
- * `Petar Bačić (@petarbacic_photography) • Instagram`.
+ * `Jane Doe (@jdoe_photo) • Instagram`.
  */
 export function extractRealNameAliasFromTitle(
   title: string,
@@ -277,7 +277,7 @@ export function buildNameOrClause(name: string): string {
 
 /**
  * Returns true iff the query (after stripping operators & surrounding quotes)
- * is a clean 2-word entity phrase (e.g. "Renato Krstičević", "Nikica Zovko", "Operation Paperclip").
+ * is a clean 2-word entity phrase (e.g. "Jane Doe", "Alan Turing", "Operation Paperclip").
  */
 export function isTwoWordEntityQuery(raw: string): boolean {
   const ops = parseQueryOperators(raw);
@@ -414,7 +414,7 @@ export function detectOsintTarget(
     }
   }
 
-  // 1c. Plain single-token handle containing both '_' and '.' (invalid in DNS hostnames, e.g. petar_bacic.1)
+  // 1c. Plain single-token handle containing both '_' and '.' (invalid in DNS hostnames, e.g. user_handle.1)
   if (
     !/\s/.test(trimmed) &&
     trimmed.includes('_') &&
@@ -460,7 +460,7 @@ export function detectOsintTarget(
     };
   }
 
-  // 4. Explicit person prefix: person:Petar Bačić photography Neum
+  // 4. Explicit person prefix: person:Jane Doe journalist
   const prefixMatch = trimmed.match(/^(?:person|people):\s*(.+)$/i);
   if (prefixMatch) {
     const body = prefixMatch[1].trim();

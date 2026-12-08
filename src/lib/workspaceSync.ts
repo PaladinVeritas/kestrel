@@ -1,6 +1,4 @@
 import {
-  BoardLayoutMode,
-  BoardLeadScope,
   BoardManualLink,
   BoardNoteCard,
   BoardPlacedLead,
@@ -25,8 +23,6 @@ interface BoardExtrasState {
   notes: BoardNoteCard[];
   manualLinks: BoardManualLink[];
   placedLeads: Record<string, BoardPlacedLead>;
-  layoutMode: BoardLayoutMode;
-  leadScope: BoardLeadScope;
 }
 
 const DEFAULT_BOARD_EXTRAS: BoardExtrasState = {
@@ -34,8 +30,6 @@ const DEFAULT_BOARD_EXTRAS: BoardExtrasState = {
   notes: [],
   manualLinks: [],
   placedLeads: {},
-  layoutMode: 'flow',
-  leadScope: 'placed',
 };
 
 export function saveBoardSnapshot(
@@ -209,9 +203,7 @@ export function loadBoardExtras(): BoardExtrasState {
   try {
     const raw = localStorage.getItem(BOARD_EXTRAS_STORAGE_KEY);
     if (!raw) return DEFAULT_BOARD_EXTRAS;
-    const parsed = JSON.parse(raw) as Partial<Omit<BoardExtrasState, 'layoutMode'>> & {
-      layoutMode?: string;
-    };
+    const parsed = JSON.parse(raw) as Partial<BoardExtrasState>;
     const offsets = sanitizeOffsets(parsed.offsets);
     const placedLeads = sanitizePlacedLeads(parsed.placedLeads);
     // Placed leads used to be dragged via offsets; they now store live x/y.
@@ -230,14 +222,6 @@ export function loadBoardExtras(): BoardExtrasState {
       notes: sanitizeNotes(parsed.notes),
       manualLinks: sanitizeManualLinks(parsed.manualLinks),
       placedLeads,
-      layoutMode:
-        parsed.layoutMode === 'timeline'
-          ? 'timeline'
-          : // 'zones' is the Matrix layout's old name.
-            parsed.layoutMode === 'matrix' || parsed.layoutMode === 'zones'
-            ? 'matrix'
-            : 'flow',
-      leadScope: parsed.leadScope === 'top' ? 'top' : 'placed',
     };
   } catch {
     return DEFAULT_BOARD_EXTRAS;

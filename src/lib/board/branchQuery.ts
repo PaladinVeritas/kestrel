@@ -32,9 +32,9 @@ export function deriveBranchQueryForNode(
     };
   }
 
-  if (node.type === 'source') {
+  if (node.type === 'source' || node.type === 'source_leaf') {
     const base = stepPrompt?.trim();
-    if (node.podSources) {
+    if (node.type === 'source' && node.podSources) {
       return {
         query: base || node.label,
         label: node.label,

@@ -30,7 +30,7 @@ export function Minimap({
         <div
           onClick={handleMinimapClick}
           title="Click anywhere on minimap to jump camera"
-          className={`hidden md:block fixed bottom-20 right-3 z-20 h-[110px] w-[176px] cursor-crosshair overflow-hidden rounded-xl border shadow-xl border-ink-line bg-ink-900`}
+          className="fixed bottom-20 right-3 z-20 hidden h-[110px] w-[176px] cursor-crosshair overflow-hidden rounded-[13px] border border-white/[0.09] bg-[#0C0E14]/92 shadow-[0_14px_36px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.05)] backdrop-blur-md md:block"
         >
           <svg
             width={minimapScale.mw}

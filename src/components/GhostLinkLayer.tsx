@@ -3,23 +3,21 @@
 import { useRef, type MouseEvent as ReactMouseEvent } from 'react';
 import { Link2, Plus, X } from 'lucide-react';
 import { ACCENT } from '@/lib/palette';
-import { buildConnectorPath, type CardRect } from '@/lib/board/connectorPath';
+import {
+  buildConnectorPath,
+  buildRadialCircleBranchPath,
+  type CardRect,
+} from '@/lib/board/connectorPath';
 import type { LeadHint } from '@/lib/board/leadHints';
 import { leadNodeId } from '@/lib/board/orbitLayout';
-import type { BoardPlacedLead, BoardZone } from '@/types/search';
+import type { BoardPlacedLead, BoardZone, PodDirection } from '@/types/search';
 
-const GHOST_W = 232;
-/** Layout estimate for a ghost card: source row, two-line title, reason, badge. */
-const GHOST_H = 114;
-const GHOST_GAP_Y = 14;
-const GHOST_FLANK_OFFSET = 52;
-const GHOST_STEP_X = GHOST_W + 24;
-const GHOST_PAD = 16;
+const GHOST_STAR_SIZE = 32;
+const GHOST_RADIAL_STEP = 108;
+const GHOST_FAN_RAD = 0.11;
+const GHOST_PAD = 18;
 const TOOLBAR_W = 228;
 const TOOLBAR_H = 32;
-/** Clearance around a hop's adaptive ring for its Tier Pods. */
-const RING_CLEARANCE = 150;
-const MAX_STEPS = 16;
 
 export interface GhostPlacement {
   hint: LeadHint;
@@ -30,6 +28,7 @@ export interface GhostPlacement {
 export interface GhostLinkLayerProps {
   anchorNodeId: string;
   anchorRect: CardRect;
+  anchorDirection?: PodDirection;
   /** Already filtered to hints the user hasn't linked. */
   hints: LeadHint[];
   placedLeads: Record<string, BoardPlacedLead>;
@@ -47,136 +46,78 @@ const overlapsRect = (a: CardRect, b: CardRect, pad: number) =>
   b.y < a.y + a.height + pad &&
   b.y + b.height > a.y - pad;
 
-/** Ring zones block as a disc, not their square bounding box. */
-function blockedByZone(rect: CardRect, zone: BoardZone): boolean {
-  if (!zone.ring) return overlapsRect(rect, zone, GHOST_PAD);
-  const cx = zone.x + zone.ring.cx;
-  const cy = zone.y + zone.ring.cy;
-  const R = zone.ring.r + RING_CLEARANCE;
-  const nx = Math.max(rect.x, Math.min(cx, rect.x + rect.width));
-  const ny = Math.max(rect.y, Math.min(cy, rect.y + rect.height));
-  return Math.hypot(nx - cx, ny - cy) < R;
-}
-
 const hintKey = (hint: LeadHint) => `${hint.stepId}:${hint.record.id}`;
 
-function resolveOutwardSide(
+function resolveRingCenter(
   anchorRect: CardRect,
   anchorStepId: string | undefined,
   zones: BoardZone[],
-): 'right' | 'left' {
-  const acx = anchorRect.x + anchorRect.width / 2;
+): { cx: number; cy: number } {
   const ownZone = zones.find((z) => z.stepId === anchorStepId && z.ring);
-  const hubCx = ownZone?.ring ? ownZone.x + ownZone.ring.cx : acx;
-  return acx >= hubCx ? 'right' : 'left';
+  if (ownZone?.ring) {
+    return {
+      cx: ownZone.x + ownZone.ring.cx,
+      cy: ownZone.y + ownZone.ring.cy,
+    };
+  }
+  return {
+    cx: anchorRect.x + anchorRect.width / 2 - 240,
+    cy: anchorRect.y + anchorRect.height / 2,
+  };
 }
 
 /**
- * Stack unplaced ghost cards in a single aligned outward vertical column
- * relative to the anchor's Inquiry Hub, stepping further outward if any slot
- * or the column's toolbar cap intersects existing cards, hop zones, or taken spots.
+ * Places unplaced Ghost Stars along a clean radial outer arc 108px beyond the
+ * anchor Lead Star, fanning slightly so multiple ghosts never collide.
  */
-function layoutGhosts(
+function layoutRadialGhostStars(
   anchorRect: CardRect,
-  anchorStepId: string | undefined,
+  ringCenter: { cx: number; cy: number },
   unplaced: LeadHint[],
   frozen: Map<string, CardRect>,
   cardRectMap: Map<string, CardRect>,
-  zones: BoardZone[],
 ): { hint: LeadHint; rect: CardRect }[] {
   if (unplaced.length === 0) return [];
 
-  const side = resolveOutwardSide(anchorRect, anchorStepId, zones);
-  const dir = side === 'right' ? 1 : -1;
-  const baseColX =
-    side === 'right'
-      ? Math.round(anchorRect.x + anchorRect.width + GHOST_FLANK_OFFSET)
-      : Math.round(anchorRect.x - GHOST_W - GHOST_FLANK_OFFSET);
+  const acx = anchorRect.x + anchorRect.width / 2;
   const acy = anchorRect.y + anchorRect.height / 2;
+  const baseAngle = Math.atan2(acy - ringCenter.cy, acx - ringCenter.cx);
+  const anchorR = Math.max(120, Math.hypot(acx - ringCenter.cx, acy - ringCenter.cy));
 
   const cards = Array.from(cardRectMap.values());
   const taken = Array.from(frozen.values());
-  const free = (rect: CardRect, pad = GHOST_PAD) =>
-    !cards.some((c) => overlapsRect(rect, c, pad)) &&
-    !zones.some((z) => blockedByZone(rect, z)) &&
-    !taken.some((g) => overlapsRect(rect, g, pad));
+  const free = (rect: CardRect) =>
+    !cards.some((c) => overlapsRect(rect, c, GHOST_PAD)) &&
+    !taken.some((g) => overlapsRect(rect, g, GHOST_PAD));
 
-  const missing = unplaced.filter((hint) => !frozen.has(hintKey(hint)));
+  const missing = unplaced.filter((h) => !frozen.has(hintKey(h)));
   if (missing.length > 0) {
-    const colH = missing.length * GHOST_H + Math.max(0, missing.length - 1) * GHOST_GAP_Y;
-    const startY = Math.round(acy - colH / 2);
+    const n = missing.length;
+    missing.forEach((hint, idx) => {
+      const fanOffset = n > 1 ? (idx - (n - 1) / 2) * GHOST_FAN_RAD : 0;
+      const angle = baseAngle + fanOffset;
 
-    // Prefer keeping all ghosts + the top cap toolbar aligned in one column.
-    let alignedColX: number | null = null;
-    for (let stepOut = 0; stepOut <= MAX_STEPS; stepOut += 1) {
-      const colX = baseColX + dir * stepOut * GHOST_STEP_X;
-      const capRect: CardRect = {
-        x: colX,
-        y: startY - 40,
-        width: TOOLBAR_W,
-        height: TOOLBAR_H,
-      };
-      const slotsOk =
-        free(capRect, 12) &&
-        missing.every((_, idx) =>
-          free({
-            x: colX,
-            y: startY + idx * (GHOST_H + GHOST_GAP_Y),
-            width: GHOST_W,
-            height: GHOST_H,
-          }),
-        );
-      if (slotsOk) {
-        alignedColX = colX;
-        break;
+      let chosen: CardRect | undefined;
+      for (let step = 0; step <= 8 && !chosen; step += 1) {
+        const gR = anchorR + GHOST_RADIAL_STEP + step * 74;
+        const cand: CardRect = {
+          x: Math.round(ringCenter.cx + gR * Math.cos(angle) - GHOST_STAR_SIZE / 2),
+          y: Math.round(ringCenter.cy + gR * Math.sin(angle) - GHOST_STAR_SIZE / 2),
+          width: GHOST_STAR_SIZE,
+          height: GHOST_STAR_SIZE,
+        };
+        if (free(cand)) chosen = cand;
       }
-    }
 
-    if (alignedColX !== null) {
-      missing.forEach((hint, idx) => {
-        const rect: CardRect = {
-          x: alignedColX,
-          y: startY + idx * (GHOST_H + GHOST_GAP_Y),
-          width: GHOST_W,
-          height: GHOST_H,
-        };
-        frozen.set(hintKey(hint), rect);
-        taken.push(rect);
-      });
-    } else {
-      missing.forEach((hint, idx) => {
-        const y = startY + idx * (GHOST_H + GHOST_GAP_Y);
-        let chosen: CardRect | undefined;
-        for (let stepOut = 0; stepOut <= MAX_STEPS && !chosen; stepOut += 1) {
-          const cand: CardRect = {
-            x: baseColX + dir * stepOut * GHOST_STEP_X,
-            y,
-            width: GHOST_W,
-            height: GHOST_H,
-          };
-          if (free(cand)) chosen = cand;
-        }
-        if (!chosen) {
-          for (let rowShift = 1; rowShift <= MAX_STEPS && !chosen; rowShift += 1) {
-            const cand: CardRect = {
-              x: baseColX,
-              y: y + rowShift * (GHOST_H + GHOST_GAP_Y),
-              width: GHOST_W,
-              height: GHOST_H,
-            };
-            if (free(cand)) chosen = cand;
-          }
-        }
-        const rect = chosen ?? {
-          x: baseColX + dir * (MAX_STEPS + 1) * GHOST_STEP_X,
-          y,
-          width: GHOST_W,
-          height: GHOST_H,
-        };
-        frozen.set(hintKey(hint), rect);
-        taken.push(rect);
-      });
-    }
+      const rect = chosen ?? {
+        x: Math.round(ringCenter.cx + (anchorR + GHOST_RADIAL_STEP) * Math.cos(angle) - GHOST_STAR_SIZE / 2),
+        y: Math.round(ringCenter.cy + (anchorR + GHOST_RADIAL_STEP) * Math.sin(angle) - GHOST_STAR_SIZE / 2),
+        width: GHOST_STAR_SIZE,
+        height: GHOST_STAR_SIZE,
+      };
+      frozen.set(hintKey(hint), rect);
+      taken.push(rect);
+    });
   }
 
   return unplaced.map((hint) => ({
@@ -188,47 +129,31 @@ function layoutGhosts(
 function dockedToolbarPosition(
   anchorNodeId: string,
   anchorRect: CardRect,
-  side: 'right' | 'left',
+  side: 'left' | 'right',
   cardRectMap: Map<string, CardRect>,
-  existing: { hint: LeadHint; rect: CardRect }[],
 ): { left: number; top: number } {
-  const dir = side === 'right' ? 1 : -1;
+  const sign = side === 'right' ? 1 : -1;
   const primaryX =
-    side === 'right' ? anchorRect.x + anchorRect.width + 16 : anchorRect.x - 244;
-  const primaryY = Math.round(anchorRect.y + anchorRect.height / 2 - 16);
+    side === 'right' ? anchorRect.x + anchorRect.width + 20 : anchorRect.x - TOOLBAR_W - 20;
+  const primaryY = Math.round(anchorRect.y + anchorRect.height / 2 - TOOLBAR_H / 2);
 
   const otherCards = Array.from(cardRectMap.entries())
     .filter(([id]) => id !== anchorNodeId)
     .map(([, r]) => r);
-  const badgeRects: CardRect[] = existing.map(({ rect }) => ({
-    x: rect.x + 8,
-    y: rect.y - 14,
-    width: Math.max(120, rect.width - 16),
-    height: 26,
-  }));
 
   const isFree = (x: number, y: number) => {
     const box: CardRect = { x, y, width: TOOLBAR_W, height: TOOLBAR_H };
     return (
       !overlapsRect(box, anchorRect, 8) &&
-      !otherCards.some((c) => overlapsRect(box, c, 10)) &&
-      !badgeRects.some((b) => overlapsRect(box, b, 6))
+      !otherCards.some((c) => overlapsRect(box, c, 10))
     );
   };
 
-  for (let stepOut = 0; stepOut <= 6; stepOut += 1) {
-    const cx = primaryX + dir * stepOut * 256;
+  for (let stepOut = 0; stepOut <= 4; stepOut += 1) {
+    const cx = primaryX + sign * stepOut * 120;
     if (isFree(cx, primaryY)) return { left: cx, top: primaryY };
   }
-
-  const fallbacks = [
-    { left: anchorRect.x, top: anchorRect.y - 40 },
-    { left: anchorRect.x, top: anchorRect.y + anchorRect.height + 14 },
-  ];
-  for (const fb of fallbacks) {
-    if (isFree(fb.left, fb.top)) return fb;
-  }
-  return { left: primaryX, top: primaryY };
+  return { left: anchorRect.x - 90, top: anchorRect.y - 44 };
 }
 
 const stop = (e: ReactMouseEvent) => e.stopPropagation();
@@ -237,6 +162,7 @@ const shortWhy = (why: string) => (why.length > 28 ? `${why.slice(0, 27)}…` : 
 export function GhostLinkLayer({
   anchorNodeId,
   anchorRect,
+  anchorDirection,
   hints,
   placedLeads,
   cardRectMap,
@@ -255,29 +181,42 @@ export function GhostLinkLayer({
     if (rect) existing.push({ hint, rect });
     else unplaced.push(hint);
   }
-  // Ghost spots hold until the anchor itself moves or changes.
-  const freezeKey = `${anchorNodeId}@${anchorRect.x},${anchorRect.y},${anchorRect.width},${anchorRect.height}`;
+
+  const ringCenter = resolveRingCenter(anchorRect, anchorStepId, zones);
+
+  const freezeKey = `${anchorNodeId}@${anchorRect.x},${anchorRect.y}`;
   const frozenRef = useRef<{ key: string; rects: Map<string, CardRect> }>({ key: '', rects: new Map() });
   if (frozenRef.current.key !== freezeKey) frozenRef.current = { key: freezeKey, rects: new Map() };
-  const ghosts = layoutGhosts(anchorRect, anchorStepId, unplaced, frozenRef.current.rects, cardRectMap, zones);
+  const ghosts = layoutRadialGhostStars(anchorRect, ringCenter, unplaced, frozenRef.current.rects, cardRectMap);
 
-  const paths = [...ghosts, ...existing].map(({ hint, rect }) => ({
-    hint,
-    geo: buildConnectorPath(anchorRect, rect, false),
-  }));
+  const paths = [
+    ...ghosts.map(({ hint, rect }) => ({
+      hint,
+      geo: buildRadialCircleBranchPath(anchorRect, rect, ringCenter),
+    })),
+    ...existing.map(({ hint, rect }) => ({
+      hint,
+      geo: buildConnectorPath(anchorRect, rect, false),
+    })),
+  ];
 
-  const side = resolveOutwardSide(anchorRect, anchorStepId, zones);
   const topGhost =
     ghosts.length > 0
       ? ghosts.reduce((best, g) => (g.rect.y < best.rect.y ? g : best), ghosts[0])
       : null;
+
   const toolbarPos = topGhost
-    ? { left: topGhost.rect.x, top: topGhost.rect.y - 40 }
-    : dockedToolbarPosition(anchorNodeId, anchorRect, side, cardRectMap, existing);
+    ? { left: Math.round(topGhost.rect.x + topGhost.rect.width / 2 - 96), top: topGhost.rect.y - 40 }
+    : dockedToolbarPosition(
+        anchorNodeId,
+        anchorRect,
+        anchorDirection === 'left' ? 'left' : 'right',
+        cardRectMap,
+      );
 
   return (
     <>
-      {/* Dashed preview curves drawn behind cards */}
+      {/* Dashed radial-tangent preview curves */}
       <svg className="pointer-events-none absolute left-0 top-0 z-[5] overflow-visible" width={1} height={1}>
         {paths.map(({ hint, geo }) => (
           <path
@@ -286,25 +225,25 @@ export function GhostLinkLayer({
             fill="none"
             stroke={ACCENT}
             strokeWidth={1.5}
-            strokeDasharray="5 4"
+            strokeDasharray="4 4"
             strokeLinecap="round"
-            opacity={0.85}
+            opacity={0.88}
           />
         ))}
       </svg>
 
       <div className="pointer-events-none absolute left-0 top-0 z-20">
-        {/* Toolbar capping the ghost column (or docked on the anchor's outward flank when all targets are already placed) */}
+        {/* Toolbar capping the radial ghost stars */}
         <div
           style={{ left: toolbarPos.left, top: toolbarPos.top }}
           onMouseDown={stop}
-          className="pointer-events-auto absolute flex items-center gap-1.5 whitespace-nowrap rounded-full border border-accent/45 bg-white/95 px-2.5 py-1 shadow-sm backdrop-blur-sm"
+          className="pointer-events-auto absolute flex items-center gap-1.5 whitespace-nowrap rounded-full border border-accent/40 bg-[#0C1016]/95 px-2.5 py-1 shadow-[0_8px_24px_rgba(0,0,0,0.55)] backdrop-blur-md"
         >
-          <span className="text-[11px] font-semibold text-ink-800">Proposed links ({hints.length})</span>
+          <span className="text-[11px] font-semibold text-ink-100">Proposed links ({hints.length})</span>
           {hints.length >= 2 && (
             <button
               type="button"
-              title="Place every proposed lead into its outward lane and link them all"
+              title="Place every proposed lead onto the constellation and link them all"
               onClick={(e) => {
                 e.stopPropagation();
                 onAcceptAll([
@@ -312,7 +251,7 @@ export function GhostLinkLayer({
                   ...existing.map(({ hint }) => ({ hint })),
                 ]);
               }}
-              className="rounded-full bg-accent px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-accent/90"
+              className="rounded-full bg-accent px-2 py-0.5 text-[10px] font-bold text-[#06070A] transition hover:brightness-110"
             >
               Link all
             </button>
@@ -324,51 +263,53 @@ export function GhostLinkLayer({
               e.stopPropagation();
               onDismiss();
             }}
-            className="inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] text-ink-600 hover:bg-ink-100 hover:text-ink-950"
+            className="inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] text-[#8E95A4] transition hover:bg-white/[0.08] hover:text-white"
           >
             Done
             <X className="h-3 w-3" />
           </button>
         </div>
 
+        {/* Circular Dashed Ghost Stars */}
         {ghosts.map(({ hint, rect }) => {
           const crossHop = hint.stepId !== anchorStepId;
           return (
-            <button
+            <div
               key={`${hint.stepId}:${hint.record.id}`}
-              type="button"
-              title={`Place "${hint.record.title}" and link it`}
-              onMouseDown={stop}
-              onClick={(e) => {
-                e.stopPropagation();
-                onAcceptGhost(hint, { x: rect.x, y: rect.y });
-              }}
-              style={{ left: rect.x, top: rect.y, width: GHOST_W }}
-              className="animate-ghost-in pointer-events-auto absolute flex cursor-pointer flex-col gap-1 rounded-xl border border-dashed border-accent/65 bg-white/[0.92] p-2.5 text-left shadow-md backdrop-blur-md transition-colors hover:border-accent hover:bg-white"
+              style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }}
+              className="animate-ghost-in pointer-events-none absolute flex flex-col items-center"
             >
-              <span className="flex min-w-0 items-center gap-1.5">
-                <span className="truncate font-mono text-[10px] text-ink-500">{hint.record.sourceName}</span>
-                {crossHop && (
-                  <span className="shrink-0 rounded-full bg-ink-100 px-1.5 font-mono text-[9px] font-semibold text-ink-600">
-                    Hop {hint.hopIndex + 1}
-                  </span>
-                )}
-              </span>
-              <span className="line-clamp-2 text-[11px] font-semibold leading-snug text-ink-900">
-                {hint.record.title}
-              </span>
-              <span
-                title={hint.why}
-                className="self-start truncate rounded-full bg-accent/10 px-2 py-0.5 text-[10px] text-accent"
-                style={{ maxWidth: '100%' }}
+              <button
+                type="button"
+                title={`Place & link "${hint.record.title}" (${hint.why})`}
+                onMouseDown={stop}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onAcceptGhost(hint, { x: rect.x, y: rect.y });
+                }}
+                className="pointer-events-auto flex h-[32px] w-[32px] cursor-pointer items-center justify-center rounded-full border-[1.5px] border-dashed border-accent/75 bg-[#0C181A]/92 text-accent shadow-[0_0_18px_rgba(45,212,191,0.28)] transition hover:scale-110 hover:bg-accent hover:text-[#06070A]"
               >
-                {hint.why}
-              </span>
-              <span className="inline-flex items-center gap-0.5 self-end whitespace-nowrap text-[10px] font-semibold text-accent">
-                <Plus className="h-3 w-3" />
-                Place &amp; Link
-              </span>
-            </button>
+                <Plus className="h-3.5 w-3.5" strokeWidth={2.4} />
+              </button>
+
+              <button
+                type="button"
+                onMouseDown={stop}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onAcceptGhost(hint, { x: rect.x, y: rect.y });
+                }}
+                className="pointer-events-auto absolute left-1/2 top-[37px] flex w-[118px] -translate-x-1/2 flex-col items-center gap-0.5 text-center"
+              >
+                <span className="line-clamp-2 rounded-md bg-[#06070A]/85 px-1 py-0.5 text-[9.5px] font-medium leading-tight text-accent">
+                  {crossHop ? `Hop ${hint.hopIndex + 1} · ` : ''}
+                  {hint.record.title}
+                </span>
+                <span className="max-w-full truncate rounded-full bg-accent/15 px-1.5 py-px font-mono text-[8.5px] text-accent">
+                  {shortWhy(hint.why)}
+                </span>
+              </button>
+            </div>
           );
         })}
 
@@ -377,11 +318,10 @@ export function GhostLinkLayer({
           <div
             key={`${hint.stepId}:${hint.record.id}`}
             style={{
-              left: rect.x + rect.width - 8,
-              top: rect.y - 12,
-              maxWidth: Math.max(120, rect.width - 12),
+              left: rect.x + rect.width / 2,
+              top: rect.y - 24,
             }}
-            className="pointer-events-auto absolute -translate-x-full"
+            className="pointer-events-auto absolute -translate-x-1/2"
           >
             <button
               type="button"
@@ -391,7 +331,7 @@ export function GhostLinkLayer({
                 e.stopPropagation();
                 onAcceptExistingLink(hint);
               }}
-              className="animate-ghost-in inline-flex max-w-full items-center gap-1 whitespace-nowrap rounded-full border border-accent/60 bg-white/95 px-2 py-0.5 text-[10px] font-semibold text-accent shadow-sm hover:border-accent hover:bg-accent hover:text-white"
+              className="animate-ghost-in inline-flex max-w-[180px] items-center gap-1 whitespace-nowrap rounded-full border border-accent/55 bg-[#0C1016]/95 px-2 py-0.5 text-[10px] font-semibold text-accent shadow-md transition hover:border-accent hover:bg-accent hover:text-[#06070A]"
             >
               <Link2 className="h-3 w-3 shrink-0" />
               <span className="truncate">+ Link · {shortWhy(hint.why)}</span>

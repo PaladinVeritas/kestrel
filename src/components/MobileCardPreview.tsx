@@ -2,16 +2,13 @@
 
 import type { Dispatch, SetStateAction } from 'react';
 import { ExternalLink, Focus, GitBranch, X } from 'lucide-react';
-import { DossierTab } from './DossierDrawer';
 import { sanitizeExternalUrl } from '@/lib/security';
 import type { BoardNode } from '@/types/search';
-import type { MobileViewTab } from './MobileTabBar';
 
 export interface MobileCardPreviewProps {
   selectedNode: BoardNode | null;
   setSelectedNodeId: Dispatch<SetStateAction<string | null>>;
-  setDossierTab: Dispatch<SetStateAction<DossierTab>>;
-  setMobileTab: Dispatch<SetStateAction<MobileViewTab>>;
+  onInspectNode: (node: BoardNode) => void;
   setIsolatedBranchId: Dispatch<SetStateAction<string | null>>;
   isolatedBranchId: string | null;
   handleBranchFromNode: (node: BoardNode) => void;
@@ -20,8 +17,7 @@ export interface MobileCardPreviewProps {
 export function MobileCardPreview({
   selectedNode,
   setSelectedNodeId,
-  setDossierTab,
-  setMobileTab,
+  onInspectNode,
   setIsolatedBranchId,
   isolatedBranchId,
   handleBranchFromNode,
@@ -65,12 +61,7 @@ export function MobileCardPreview({
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => {
-                const nextTab: DossierTab =
-                  selectedNode.type === 'inquiry' ? 'brief' : 'card';
-                setDossierTab(nextTab);
-                setMobileTab(nextTab);
-              }}
+              onClick={() => onInspectNode(selectedNode)}
               className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-tier-primary-dark to-ok-dark px-3 py-2 text-xs font-semibold text-ink-950"
             >
               {selectedNode.type === 'inquiry' ? 'View Brief' : 'Inspect Details'}

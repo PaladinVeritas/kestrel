@@ -1,5 +1,4 @@
 import type {
-  BoardEdge,
   BoardNode,
   BridgeEntity,
   SearchRecord,
@@ -7,7 +6,6 @@ import type {
   TrailStep,
 } from '@/types/search';
 import { normalizeUrlForDedup } from '@/lib/recordMerge';
-import { INK, SIGNAL } from '@/lib/palette';
 
 /** One hop's records as the board shows them (caps and source toggles applied). */
 export interface StepView {
@@ -180,59 +178,3 @@ export function resolveSpawnNodeId(
   }
   return null;
 }
-
-export function appendTrailEdges(
-  trail: TrailStep[],
-  nodeById: Map<string, BoardNode>,
-  edges: BoardEdge[],
-  aliases?: Record<string, string>,
-) {
-  for (const step of trail) {
-    if (!step.parentStepId) continue;
-    const inqId = `inq:${step.id}`;
-    const fromId = resolveSpawnNodeId(
-      step.spawnedFromNodeId,
-      step.parentStepId,
-      nodeById,
-      aliases,
-    );
-    if (!fromId || !nodeById.has(inqId)) continue;
-    edges.push({
-      id: `trail:${fromId}->${inqId}`,
-      fromId,
-      toId: inqId,
-      kind: 'trail',
-      color: SIGNAL,
-      stepId: step.id,
-      label: step.spawnedFromLabel,
-    });
-  }
-}
-
-/**
- * Name → record ties that drive focus and lineage. The layout shows them as
- * dots, so they are never drawn as lines.
- */
-export function appendHiddenEntityEdges(
-  entity: MergedEntity,
-  recordNodeIds: Iterable<string>,
-  edges: BoardEdge[],
-) {
-  const corroborated = entity.entity.sourceCount >= 2;
-  for (const recNodeId of recordNodeIds) {
-    edges.push({
-      id: `e:${entity.nodeId}->${recNodeId}`,
-      fromId: entity.nodeId,
-      toId: recNodeId,
-      kind: 'entity_record',
-      color: corroborated ? SIGNAL : INK[500],
-      stepId: entity.stepId,
-      hidden: true,
-    });
-  }
-}
-
-export const nameColor = (entity: BridgeEntity) =>
-  entity.sourceCount >= 2 ? SIGNAL : INK[600];
-export const cellColor = (entity: BridgeEntity) =>
-  entity.sourceCount >= 2 ? SIGNAL : INK[500];

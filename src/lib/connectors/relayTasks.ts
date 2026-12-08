@@ -94,7 +94,7 @@ export function buildRelayTasks(options: {
       cacheQuery: coreQ,
       cacheExtra: `${targetKind}:${originalPrompt}`,
       run: async (ctx) => ({
-        records: await searchGdelt(coreQ, lens, ctx, originalPrompt),
+        records: await searchGdelt(coreQ, lens, ctx),
       }),
     },
     {

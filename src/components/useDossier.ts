@@ -1,70 +1,57 @@
 import { useCallback, useState } from 'react';
-import { BridgeEntity, SourceId } from '@/types/search';
-import type { DossierTab } from './DossierDrawer';
-import type { TimelineBucket } from './TimelineStrip';
+import type {
+  BridgeEntity,
+  SourceId,
+  WorkspaceSheetSize,
+  WorkspaceSheetTab,
+} from '@/types/search';
 
-/** Whether the right-hand dossier drawer is open, which tab it shows, and the "new brief" dot. */
-export function useDossierPanel() {
-  const [dossierOpen, setDossierOpen] = useState(false);
-  const [dossierExpandedSplit, setDossierExpandedSplit] = useState(false);
-  const [dossierTab, setDossierTab] = useState<DossierTab>('brief');
+/** Manages the unified Workspace Sheet visibility, active tab, Full/Peek size, and unread brief indicator. */
+export function useWorkspaceSheet() {
+  const [activeSheetTab, setActiveSheetTab] = useState<WorkspaceSheetTab | null>(null);
+  const [sheetSize, setSheetSize] = useState<WorkspaceSheetSize>('full');
   const [briefUnread, setBriefUnread] = useState(false);
 
-  const showDossier = useCallback((tab: DossierTab) => {
-    setDossierTab(tab);
-    setDossierOpen(true);
-    setBriefUnread(false);
+  const openSheet = useCallback((tab: WorkspaceSheetTab, size?: WorkspaceSheetSize) => {
+    setActiveSheetTab(tab);
+    if (size) setSheetSize(size);
+    if (tab === 'brief') setBriefUnread(false);
   }, []);
 
-  // Updater form so callers inside long-lived listeners never see a stale `open`.
-  const toggleDossierOpen = useCallback((showBriefOnOpen: boolean) => {
-    setDossierOpen((prev) => {
-      const next = !prev;
-      if (next) {
-        setBriefUnread(false);
-        if (showBriefOnOpen) setDossierTab('brief');
-      }
-      return next;
+  const toggleSheetTab = useCallback((tab: WorkspaceSheetTab) => {
+    setActiveSheetTab((cur) => {
+      if (cur === tab) return null;
+      if (tab === 'brief') setBriefUnread(false);
+      return tab;
     });
   }, []);
 
-  // The brief can only be unread while the drawer is closed, so closing clears it too.
-  const closeDossier = useCallback(() => {
-    setDossierOpen(false);
-    setBriefUnread(false);
+  const hideSheet = useCallback(() => {
+    setActiveSheetTab(null);
   }, []);
 
-  /** The card tab needs a selected card; fall back to the brief when the selection goes. */
-  const showBriefIfCard = useCallback(() => {
-    setDossierTab((tab) => (tab === 'card' ? 'brief' : tab));
-  }, []);
-
-  const toggleDossierExpandedSplit = useCallback(() => {
-    setDossierExpandedSplit((v) => !v);
+  const toggleSheetSize = useCallback(() => {
+    setSheetSize((s) => (s === 'full' ? 'peek' : 'full'));
   }, []);
 
   return {
-    dossierOpen,
-    dossierTab,
-    setDossierTab,
-    dossierExpandedSplit,
-    toggleDossierExpandedSplit,
+    activeSheetTab,
+    setActiveSheetTab,
+    sheetSize,
+    setSheetSize,
     briefUnread,
     setBriefUnread,
-    showDossier,
-    toggleDossierOpen,
-    closeDossier,
-    showBriefIfCard,
+    openSheet,
+    toggleSheetTab,
+    hideSheet,
+    toggleSheetSize,
   };
 }
 
-/** The evidence list's source / entity / year filters and the highlighted record. */
+/** Filters shared between Orbit pods/chips and the File Organizer table. */
 export function useDossierFilters() {
   const [dossierSourceFilter, setDossierSourceFilter] = useState<SourceId | 'all'>('all');
   const [dossierEntityFilter, setDossierEntityFilter] = useState<BridgeEntity | null>(null);
-  const [dossierYearFilter, setDossierYearFilter] = useState<TimelineBucket | null>(null);
-  const [highlightedRecordIndex, setHighlightedRecordIndex] = useState<number | null>(null);
-  // A shared identifier ("Worth pulling" chip): the records that carry it.
   const [dossierRecordIdFilter, setDossierRecordIdFilter] = useState<{
     label: string;
     ids: Set<string>;
@@ -73,15 +60,12 @@ export function useDossierFilters() {
   const resetDossierFilters = useCallback(() => {
     setDossierSourceFilter('all');
     setDossierEntityFilter(null);
-    setDossierYearFilter(null);
     setDossierRecordIdFilter(null);
-    setHighlightedRecordIndex(null);
   }, []);
 
   const filterDossierBySource = useCallback((sid: SourceId | 'all') => {
     setDossierSourceFilter(sid);
     setDossierEntityFilter(null);
-    setDossierYearFilter(null);
     setDossierRecordIdFilter(null);
   }, []);
 
@@ -92,10 +76,6 @@ export function useDossierFilters() {
     setDossierEntityFilter,
     dossierRecordIdFilter,
     setDossierRecordIdFilter,
-    dossierYearFilter,
-    setDossierYearFilter,
-    highlightedRecordIndex,
-    setHighlightedRecordIndex,
     resetDossierFilters,
     filterDossierBySource,
   };
